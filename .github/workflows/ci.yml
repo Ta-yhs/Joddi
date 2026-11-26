@@ -1,0 +1,132 @@
+name: Finora Lite CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend (Lint, Typecheck, Tests)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://finora_app:finora_app_dev_pw@localhost:5432/finora_test
+      DATABASE_MIGRATION_URL: postgresql+asyncpg://finora_migrator:finora_migrator_dev_pw@localhost:5432/finora_test
+      TEST_DATABASE_URL: postgresql+asyncpg://finora_app:finora_app_dev_pw@localhost:5432/finora_test
+      TEST_DATABASE_MIGRATION_URL: postgresql+asyncpg://finora_migrator:finora_migrator_dev_pw@localhost:5432/finora_test
+      REDIS_URL: redis://localhost:6379/0
+      JWT_SECRET_KEY: ci-test-secret-key-at-least-32-characters-long
+      AI_PROVIDER: mock
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bootstrap PostgreSQL roles and test database
+        env:
+          PGPASSWORD: postgres_ci_password
+        run: psql -h localhost -U postgres -d postgres -f infra/postgres/init.sql
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --frozen
+
+      - name: Ruff lint & format check
+        working-directory: backend
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Mypy strict type check
+        working-directory: backend
+        run: uv run mypy src
+
+      - name: Run Alembic migrations
+        working-directory: backend
+        run: uv run alembic upgrade head
+
+      - name: Run pytest suite
+        working-directory: backend
+        run: uv run pytest --cov=finora --cov-report=term-missing
+
+  frontend:
+    name: Shared & Frontend (OpenAPI Drift, Typecheck, Tests, Lint, Build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: OpenAPI TypeScript client drift check (@finora/shared)
+        run: npm run openapi:check
+
+      - name: Shared package typecheck & unit tests
+        run: |
+          npm run typecheck:shared
+          npm run test:shared
+
+      - name: Frontend TypeScript typecheck
+        run: npm run typecheck:frontend
+
+      - name: Frontend ESLint
+        run: npm run lint:frontend
+
+      - name: Frontend production build
+        run: npm run build:frontend
+
+  e2e-smoke:
+    name: E2E Smoke (Playwright Desktop + 360px Mobile)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install workspace dependencies & Playwright Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run Playwright smoke tests
+        run: npm run test:e2e

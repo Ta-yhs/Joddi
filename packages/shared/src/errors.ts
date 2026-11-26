@@ -1,0 +1,155 @@
+export type LanguageCode = "en" | "th";
+
+export type FinoraErrorCode =
+  | "INVALID_REQUEST"
+  | "AUTH_UNAUTHORIZED"
+  | "AUTH_INVALID_CREDENTIALS"
+  | "AUTH_TOKEN_REUSE_DETECTED"
+  | "AUTH_FORBIDDEN"
+  | "AUTH_ACCOUNT_LOCKED"
+  | "AUTH_USER_SUSPENDED"
+  | "RESOURCE_NOT_FOUND"
+  | "EMAIL_ALREADY_EXISTS"
+  | "IDEMPOTENCY_IN_FLIGHT"
+  | "TRANSACTION_ALREADY_REVERSED"
+  | "ACCOUNT_NON_ZERO_BALANCE"
+  | "ACCOUNT_INVALID_STATE"
+  | "VALIDATION_ERROR"
+  | "IDEMPOTENCY_PAYLOAD_MISMATCH"
+  | "CURRENCY_MISMATCH"
+  | "SAME_ACCOUNT_TRANSFER"
+  | "INSUFFICIENT_FUNDS"
+  | "LIMIT_EXCEEDED"
+  | "MAX_ACCOUNTS_REACHED"
+  | "REVERSAL_NOT_ALLOWED"
+  | "RATE_LIMIT_EXCEEDED"
+  | "INTERNAL_SERVER_ERROR"
+  | "AI_PROVIDER_UNAVAILABLE";
+
+export interface ApiErrorEnvelope {
+  error: {
+    code: string;
+    message: string;
+    details?: Record<string, unknown> | null;
+  };
+  request_id: string;
+  timestamp: string;
+}
+
+const ERROR_MESSAGES: Record<FinoraErrorCode, Record<LanguageCode, string>> = {
+  INVALID_REQUEST: {
+    en: "The request could not be processed. Please check your input.",
+    th: "ไม่สามารถประมวลผลคำขอได้ กรุณาตรวจสอบข้อมูลอีกครั้ง",
+  },
+  AUTH_UNAUTHORIZED: {
+    en: "Your session has expired. Please sign in again.",
+    th: "เซสชันหมดอายุแล้ว กรุณาเข้าสู่ระบบใหม่อีกครั้ง",
+  },
+  AUTH_INVALID_CREDENTIALS: {
+    en: "Invalid email or password.",
+    th: "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
+  },
+  AUTH_TOKEN_REUSE_DETECTED: {
+    en: "Security alert: your session was revoked. Please sign in again.",
+    th: "แจ้งเตือนความปลอดภัย: เซสชันของคุณถูกเพิกถอนแล้ว กรุณาเข้าสู่ระบบใหม่",
+  },
+  AUTH_FORBIDDEN: {
+    en: "You do not have permission to perform this action.",
+    th: "คุณไม่มีสิทธิ์ดำเนินการรายการนี้",
+  },
+  AUTH_ACCOUNT_LOCKED: {
+    en: "Account temporarily locked after 5 failed login attempts. Please wait 15 minutes.",
+    th: "บัญชีถูกล็อกชั่วคราวหลังกรอกรหัสผ่านผิด 5 ครั้ง กรุณารอ 15 นาที",
+  },
+  AUTH_USER_SUSPENDED: {
+    en: "Your account has been suspended.",
+    th: "บัญชีผู้ใช้ของคุณถูกระงับการใช้งาน",
+  },
+  RESOURCE_NOT_FOUND: {
+    en: "The requested record was not found.",
+    th: "ไม่พบข้อมูลที่ต้องการ",
+  },
+  EMAIL_ALREADY_EXISTS: {
+    en: "This email address is already registered.",
+    th: "อีเมลนี้ถูกใช้งานลงทะเบียนแล้ว",
+  },
+  IDEMPOTENCY_IN_FLIGHT: {
+    en: "This transaction is already being processed. Please wait a moment.",
+    th: "รายการนี้กำลังดำเนินการอยู่ กรุณารอสักครู่",
+  },
+  TRANSACTION_ALREADY_REVERSED: {
+    en: "This transaction has already been reversed.",
+    th: "ธุรกรรมนี้ถูกยกเลิกย้อนรายการไปแล้ว",
+  },
+  ACCOUNT_NON_ZERO_BALANCE: {
+    en: "Account balance must be zero before closing the account.",
+    th: "ยอดเงินคงเหลือต้องเป็น 0 ก่อนปิดบัญชี",
+  },
+  ACCOUNT_INVALID_STATE: {
+    en: "This operation is not allowed for the account's current status.",
+    th: "ไม่สามารถทำรายการนี้ได้เนื่องจากสถานะบัญชีไม่รองรับ",
+  },
+  VALIDATION_ERROR: {
+    en: "Please check the highlighted fields and try again.",
+    th: "ข้อมูลบางส่วนไม่ถูกต้อง กรุณาตรวจสอบแล้วลองใหม่อีกครั้ง",
+  },
+  IDEMPOTENCY_PAYLOAD_MISMATCH: {
+    en: "Transaction details changed for an existing confirmation key. Please review and confirm again.",
+    th: "รายละเอียดธุรกรรมเปลี่ยนไปจากคำขอยืนยันเดิม กรุณาตรวจสอบและยืนยันใหม่",
+  },
+  CURRENCY_MISMATCH: {
+    en: "Cross-currency transfers are not supported. Both accounts must use the same currency.",
+    th: "ไม่รองรับการโอนข้ามสกุลเงิน บัญชีต้นทางและปลายทางต้องเป็นสกุลเงินเดียวกัน",
+  },
+  SAME_ACCOUNT_TRANSFER: {
+    en: "Source and destination accounts cannot be the same.",
+    th: "บัญชีต้นทางและบัญชีปลายทางต้องไม่ซ้ำกัน",
+  },
+  INSUFFICIENT_FUNDS: {
+    en: "Insufficient balance for this transaction.",
+    th: "ยอดเงินคงเหลือไม่เพียงพอสำหรับการทำรายการนี้",
+  },
+  LIMIT_EXCEEDED: {
+    en: "This amount exceeds your per-transaction or daily outgoing limit.",
+    th: "จำนวนเงินเกินวงเงินต่อรายการหรือวงเงินต่อวัน",
+  },
+  MAX_ACCOUNTS_REACHED: {
+    en: "You can hold up to 5 open accounts at a time.",
+    th: "คุณสามารถเปิดบัญชีที่ใช้งานอยู่ได้สูงสุด 5 บัญชี",
+  },
+  REVERSAL_NOT_ALLOWED: {
+    en: "Only completed non-reversal transactions can be reversed.",
+    th: "สามารถย้อนรายการได้เฉพาะธุรกรรมที่สำเร็จแล้วเท่านั้น",
+  },
+  RATE_LIMIT_EXCEEDED: {
+    en: "Too many requests. Please wait a moment before trying again.",
+    th: "มีการส่งคำขอถี่เกินไป กรุณารอสักครู่แล้วลองใหม่",
+  },
+  INTERNAL_SERVER_ERROR: {
+    en: "An unexpected server error occurred. Please try again later.",
+    th: "เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่ภายหลัง",
+  },
+  AI_PROVIDER_UNAVAILABLE: {
+    en: "The AI assistant is temporarily unavailable. All banking features remain operational.",
+    th: "ผู้ช่วย AI ไม่พร้อมใช้งานชั่วคราว แต่ฟีเจอร์ธนาคารทั้งหมดยังใช้งานได้ตามปกติ",
+  },
+};
+
+export function isApiErrorEnvelope(value: unknown): value is ApiErrorEnvelope {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  if (typeof candidate["error"] !== "object" || candidate["error"] === null) return false;
+  const err = candidate["error"] as Record<string, unknown>;
+  return typeof err["code"] === "string" && typeof err["message"] === "string";
+}
+
+export function getErrorMessage(
+  code: string | undefined,
+  language: LanguageCode = "en",
+  fallback?: string,
+): string {
+  if (code && code in ERROR_MESSAGES) {
+    return ERROR_MESSAGES[code as FinoraErrorCode][language];
+  }
+  return fallback || ERROR_MESSAGES.INTERNAL_SERVER_ERROR[language];
+}

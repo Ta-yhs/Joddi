@@ -1,0 +1,9 @@
+# Development override: expose PostgreSQL and Redis ports for native backend/frontend dev
+services:
+  postgres:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"

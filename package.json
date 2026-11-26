@@ -1,0 +1,19 @@
+{
+  "name": "finora-monorepo",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "frontend"
+  ],
+  "scripts": {
+    "openapi:gen": "npm -w @finora/shared run openapi:gen",
+    "openapi:check": "npm -w @finora/shared run openapi:check",
+    "typecheck:shared": "npm -w @finora/shared run typecheck",
+    "test:shared": "npm -w @finora/shared run test",
+    "dev:frontend": "npm -w finora-frontend run dev",
+    "build:frontend": "npm -w finora-frontend run build",
+    "typecheck:frontend": "npm -w finora-frontend run typecheck",
+    "lint:frontend": "npm -w finora-frontend run lint",
+    "test:e2e": "npm -w finora-frontend run test:e2e"
+  }
+}

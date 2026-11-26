@@ -1,0 +1,46 @@
+{
+  "name": "@finora/shared",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./api": {
+      "types": "./src/api/schema.d.ts",
+      "default": "./src/api/schema.d.ts"
+    },
+    "./money": {
+      "types": "./src/money.ts",
+      "default": "./src/money.ts"
+    },
+    "./datetime": {
+      "types": "./src/datetime.ts",
+      "default": "./src/datetime.ts"
+    },
+    "./errors": {
+      "types": "./src/errors.ts",
+      "default": "./src/errors.ts"
+    },
+    "./i18n": {
+      "types": "./src/i18n/index.ts",
+      "default": "./src/i18n/index.ts"
+    }
+  },
+  "scripts": {
+    "openapi:gen": "openapi-typescript ../../contracts/openapi.yaml -o src/api/schema.d.ts",
+    "openapi:check": "npm run openapi:gen && git diff --exit-code src/api/schema.d.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/*.test.ts"
+  },
+  "dependencies": {
+    "decimal.js": "^10.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.1",
+    "openapi-typescript": "^7.6.1",
+    "typescript": "^5.7.3"
+  }
+}
