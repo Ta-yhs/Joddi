@@ -2,7 +2,7 @@ import type { TranslationDictionary } from "./en.ts";
 
 export const th: TranslationDictionary = {
   common: {
-    appName: "Finora Lite",
+    appName: "Joddi Lite",
     simulatedBanner: "Simulated - no real money (ระบบจำลอง ไม่ใช่เงินจริง)",
     loading: "กำลังโหลด...",
     retry: "ลองใหม่",

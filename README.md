@@ -1,12 +1,12 @@
-# Finora Lite
+# Joddi Lite
 
 > **Simulated Digital Banking Platform** — Double-entry ledger core, PostgreSQL-backed idempotency & concurrency guarantees, and a read-only multilingual (EN/TH) AI finance assistant. All balances and money movements are strictly simulated.
 
 ## Documentation & Contracts
 
-- **Software Requirements Specification:** [docs/Finora Software Requirements Specification.md](./docs/Finora%20Software%20Requirements%20Specification.md)
+- **Software Requirements Specification:** [docs/Joddi Software Requirements Specification.md](./docs/Joddi%20Software%20Requirements%20Specification.md)
 - **Database ER Diagram (13 Tables):** [docs/er-diagram.html](./docs/er-diagram.html)
-- **REST API Specification & Design:** [docs/Finora API Specification.md](./docs/Finora%20API%20Specification.md)
+- **REST API Specification & Design:** [docs/Joddi API Specification.md](./docs/Joddi%20API%20Specification.md)
 - **OpenAPI 3.1.0 Contract:** [contracts/openapi.yaml](./contracts/openapi.yaml)
 
 ## Tech Stack
@@ -14,10 +14,10 @@
 | Layer | Technology |
 | :--- | :--- |
 | **Backend** | Python 3.12 (`uv`), FastAPI, Async SQLAlchemy 2.0 (`asyncpg`), Alembic, Pydantic v2, Argon2id, PyJWT, Pandas (Dual-mode Auth: Web Cookies + Mobile Bearer) |
-| **Shared Package** | `@finora/shared` (npm workspaces) — OpenAPI-generated TypeScript schema (`packages/shared/src/api/schema.d.ts`), `decimal.js` money formatters, timezone helpers, error catalog, EN/TH i18n |
+| **Shared Package** | `@joddi/shared` (npm workspaces) — OpenAPI-generated TypeScript schema (`packages/shared/src/api/schema.d.ts`), `decimal.js` money formatters, timezone helpers, error catalog, EN/TH i18n |
 | **Web Frontend** | React 19, Vite, TypeScript (strict), Tailwind CSS v4, shadcn/ui, React Router, TanStack Query, `openapi-fetch` |
 | **Mobile App (Phase 2+)** | React Native (Expo, Android-first, Customer-only), Expo Router, NativeWind, React Native Reusables, `expo-secure-store`, SSE AI chat |
-| **Database & Cache** | PostgreSQL 16 (least-privilege `finora_migrator` & `finora_app` roles), Redis 7 (rate limiting with in-process fallback) |
+| **Database & Cache** | PostgreSQL 16 (least-privilege `joddi_migrator` & `joddi_app` roles), Redis 7 (rate limiting with in-process fallback) |
 | **AI Assistant** | DeepSeek API (OpenAI-compatible `openai` SDK) behind swappable `AIProvider` interface + `MockAIProvider` for CI/testing |
 | **Infrastructure & CI** | Docker Compose, Caddy reverse proxy, GitHub Actions, Playwright E2E |
 
@@ -58,8 +58,8 @@ make dev-frontend
 ## Common Commands
 
 ```bash
-make lint           # ruff check/format + mypy --strict + @finora/shared tsc + frontend tsc/eslint
-make test           # pytest backend suite + @finora/shared unit tests
+make lint           # ruff check/format + mypy --strict + @joddi/shared tsc + frontend tsc/eslint
+make test           # pytest backend suite + @joddi/shared unit tests
 make openapi-gen    # regenerate packages/shared/src/api/schema.d.ts from contracts/openapi.yaml
 make openapi-check  # verify zero OpenAPI client drift
 make test-e2e       # Playwright E2E tests (Desktop + 360px mobile)

@@ -10,7 +10,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER:-postgres} -d finora_dev"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER:-postgres} -d joddi_dev"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -34,8 +34,8 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql+asyncpg://finora_app:${FINORA_APP_PASSWORD:-finora_app_dev_pw}@postgres:5432/finora_dev
-      DATABASE_MIGRATION_URL: postgresql+asyncpg://finora_migrator:${FINORA_MIGRATOR_PASSWORD:-finora_migrator_dev_pw}@postgres:5432/finora_dev
+      DATABASE_URL: postgresql+asyncpg://joddi_app:${JODDI_APP_PASSWORD:-joddi_app_dev_pw}@postgres:5432/joddi_dev
+      DATABASE_MIGRATION_URL: postgresql+asyncpg://joddi_migrator:${JODDI_MIGRATOR_PASSWORD:-joddi_migrator_dev_pw}@postgres:5432/joddi_dev
       REDIS_URL: redis://redis:6379/0
     depends_on:
       postgres:

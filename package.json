@@ -1,19 +1,19 @@
 {
-  "name": "finora-monorepo",
+  "name": "joddi-monorepo",
   "private": true,
   "workspaces": [
     "packages/*",
     "frontend"
   ],
   "scripts": {
-    "openapi:gen": "npm -w @finora/shared run openapi:gen",
-    "openapi:check": "npm -w @finora/shared run openapi:check",
-    "typecheck:shared": "npm -w @finora/shared run typecheck",
-    "test:shared": "npm -w @finora/shared run test",
-    "dev:frontend": "npm -w finora-frontend run dev",
-    "build:frontend": "npm -w finora-frontend run build",
-    "typecheck:frontend": "npm -w finora-frontend run typecheck",
-    "lint:frontend": "npm -w finora-frontend run lint",
-    "test:e2e": "npm -w finora-frontend run test:e2e"
+    "openapi:gen": "npm -w @joddi/shared run openapi:gen",
+    "openapi:check": "npm -w @joddi/shared run openapi:check",
+    "typecheck:shared": "npm -w @joddi/shared run typecheck",
+    "test:shared": "npm -w @joddi/shared run test",
+    "dev:frontend": "npm -w joddi-frontend run dev",
+    "build:frontend": "npm -w joddi-frontend run build",
+    "typecheck:frontend": "npm -w joddi-frontend run typecheck",
+    "lint:frontend": "npm -w joddi-frontend run lint",
+    "test:e2e": "npm -w joddi-frontend run test:e2e"
   }
 }

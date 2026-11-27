@@ -11,14 +11,14 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from finora.core.database import get_db_session, get_db_session_factory
-from finora.core.enums import AccountStatus, AuditResult
-from finora.main import create_app
-from finora.modules.accounts.models import Account
-from finora.modules.accounts.service import verify_luhn_check_digit
-from finora.modules.audit.models import AuditLog
-from finora.modules.identity.dependencies import CSRF_COOKIE, CSRF_HEADER
-from finora.modules.ledger.models import JournalEntry, LedgerEntry
+from joddi.core.database import get_db_session, get_db_session_factory
+from joddi.core.enums import AccountStatus, AuditResult
+from joddi.main import create_app
+from joddi.modules.accounts.models import Account
+from joddi.modules.accounts.service import verify_luhn_check_digit
+from joddi.modules.audit.models import AuditLog
+from joddi.modules.identity.dependencies import CSRF_COOKIE, CSRF_HEADER
+from joddi.modules.ledger.models import JournalEntry, LedgerEntry
 
 
 @asynccontextmanager

@@ -15,11 +15,11 @@ setup: setup-backend setup-frontend ## Install all backend and JS workspace depe
 setup-backend: ## Sync Python 3.12 environment via uv
 	cd backend && uv sync
 
-setup-frontend: ## Install npm workspace dependencies (@finora/shared + frontend) and generate OpenAPI TS types
+setup-frontend: ## Install npm workspace dependencies (@joddi/shared + frontend) and generate OpenAPI TS types
 	npm install && npm run openapi:gen
 
 dev-backend: ## Run FastAPI backend with hot reload
-	cd backend && uv run uvicorn finora.main:app --reload --host 0.0.0.0 --port 8000
+	cd backend && uv run uvicorn joddi.main:app --reload --host 0.0.0.0 --port 8000
 
 dev-frontend: ## Run Vite React frontend with hot reload
 	npm run dev:frontend
@@ -29,7 +29,7 @@ lint: lint-backend lint-shared lint-frontend ## Run all backend, shared, and fro
 lint-backend: ## Run ruff check, ruff format check, and mypy strict
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy src
 
-lint-shared: ## Run @finora/shared TypeScript typecheck
+lint-shared: ## Run @joddi/shared TypeScript typecheck
 	npm run typecheck:shared
 
 lint-frontend: ## Run frontend TypeScript typecheck and ESLint
@@ -38,12 +38,12 @@ lint-frontend: ## Run frontend TypeScript typecheck and ESLint
 format: ## Auto-format backend code with ruff
 	cd backend && uv run ruff check --fix . && uv run ruff format .
 
-test: test-backend test-shared ## Run backend pytest and @finora/shared unit tests
+test: test-backend test-shared ## Run backend pytest and @joddi/shared unit tests
 
 test-backend: ## Run pytest in backend/
 	cd backend && uv run pytest
 
-test-shared: ## Run @finora/shared unit tests
+test-shared: ## Run @joddi/shared unit tests
 	npm run test:shared
 
 test-e2e: ## Run Playwright E2E tests in frontend/
@@ -55,10 +55,10 @@ migrate: ## Apply Alembic database migrations using DATABASE_MIGRATION_URL
 migrate-new: ## Create a new Alembic revision (usage: make migrate-new MSG="init schema")
 	cd backend && uv run alembic revision --autogenerate -m "$(MSG)"
 
-openapi-gen: ## Generate TypeScript schema from contracts/openapi.yaml into @finora/shared
+openapi-gen: ## Generate TypeScript schema from contracts/openapi.yaml into @joddi/shared
 	npm run openapi:gen
 
-openapi-check: ## Verify generated TypeScript API schema in @finora/shared has zero drift
+openapi-check: ## Verify generated TypeScript API schema in @joddi/shared has zero drift
 	npm run openapi:check
 
 docker-dev-up: ## Start PostgreSQL 16 and Redis 7 via Docker Compose
@@ -67,8 +67,8 @@ docker-dev-up: ## Start PostgreSQL 16 and Redis 7 via Docker Compose
 docker-dev-down: ## Stop Docker dev services
 	docker compose -f docker-compose.yml -f docker-compose.dev.yml down
 
-docker-up: ## Build and start full Finora stack via Docker Compose
+docker-up: ## Build and start full Joddi stack via Docker Compose
 	docker compose up --build -d
 
-docker-down: ## Stop full Finora Docker Compose stack
+docker-down: ## Stop full Joddi Docker Compose stack
 	docker compose down

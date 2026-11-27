@@ -1,6 +1,6 @@
 export const en = {
   common: {
-    appName: "Finora Lite",
+    appName: "Joddi Lite",
     simulatedBanner: "Simulated - no real money",
     loading: "Loading...",
     retry: "Retry",
@@ -23,7 +23,7 @@ export const en = {
     logout: "Sign Out",
     adminWebOnlyTitle: "Web Admin Console Required",
     adminWebOnlyBody:
-      "Administrator tools (reversals, reconciliations, and audit logs) are available exclusively on the Finora Web Console.",
+      "Administrator tools (reversals, reconciliations, and audit logs) are available exclusively on the Joddi Web Console.",
   },
   accountStatus: {
     ACTIVE: "Active",

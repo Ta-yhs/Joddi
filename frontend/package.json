@@ -1,5 +1,5 @@
 {
-  "name": "finora-frontend",
+  "name": "joddi-frontend",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,12 +9,12 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "lint": "eslint .",
-    "openapi:gen": "npm -w @finora/shared run openapi:gen",
-    "openapi:check": "npm -w @finora/shared run openapi:check",
+    "openapi:gen": "npm -w @joddi/shared run openapi:gen",
+    "openapi:check": "npm -w @joddi/shared run openapi:check",
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@finora/shared": "*",
+    "@joddi/shared": "*",
     "@tanstack/react-query": "^5.66.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

@@ -9,20 +9,20 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finora.core.database import get_db_session
-from finora.core.enums import AuditResult, UserRole, UserStatus
-from finora.core.security import hash_token
-from finora.main import create_app
-from finora.modules.audit.models import AuditLog
-from finora.modules.audit.service import redact_details
-from finora.modules.identity.dependencies import (
+from joddi.core.database import get_db_session
+from joddi.core.enums import AuditResult, UserRole, UserStatus
+from joddi.core.security import hash_token
+from joddi.main import create_app
+from joddi.modules.audit.models import AuditLog
+from joddi.modules.audit.service import redact_details
+from joddi.modules.identity.dependencies import (
     ACCESS_TOKEN_COOKIE,
     CSRF_COOKIE,
     CSRF_HEADER,
     REFRESH_TOKEN_COOKIE,
     require_admin,
 )
-from finora.modules.identity.models import RefreshToken, User
+from joddi.modules.identity.models import RefreshToken, User
 
 
 def _unique_email(prefix: str = "cust") -> str:

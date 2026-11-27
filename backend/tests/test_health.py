@@ -8,16 +8,16 @@ from uuid import UUID
 import pytest
 from httpx import AsyncClient
 
-from finora.core.config import Settings
-from finora.core.redis import InProcessRateLimiter
-from finora.core.security import (
+from joddi.core.config import Settings
+from joddi.core.redis import InProcessRateLimiter
+from joddi.core.security import (
     create_access_token,
     decode_access_token,
     hash_password,
     mask_account_number,
     verify_password,
 )
-from finora.modules.ai.provider import ChatMessage, MockAIProvider, get_ai_provider
+from joddi.modules.ai.provider import ChatMessage, MockAIProvider, get_ai_provider
 
 
 async def test_health_endpoint(client: AsyncClient) -> None:
@@ -31,9 +31,9 @@ async def test_health_endpoint(client: AsyncClient) -> None:
 async def test_ready_endpoint_when_db_up_and_redis_down(client: AsyncClient) -> None:
     with (
         patch(
-            "finora.modules.system.router.check_database_health", new=AsyncMock(return_value=True)
+            "joddi.modules.system.router.check_database_health", new=AsyncMock(return_value=True)
         ),
-        patch("finora.modules.system.router.check_redis_health", new=AsyncMock(return_value=False)),
+        patch("joddi.modules.system.router.check_redis_health", new=AsyncMock(return_value=False)),
     ):
         response = await client.get("/ready")
 
@@ -44,10 +44,10 @@ async def test_ready_endpoint_when_db_up_and_redis_down(client: AsyncClient) -> 
 async def test_ready_endpoint_when_db_down_returns_503_envelope(client: AsyncClient) -> None:
     with (
         patch(
-            "finora.modules.system.router.check_database_health",
+            "joddi.modules.system.router.check_database_health",
             new=AsyncMock(return_value=False),
         ),
-        patch("finora.modules.system.router.check_redis_health", new=AsyncMock(return_value=True)),
+        patch("joddi.modules.system.router.check_redis_health", new=AsyncMock(return_value=True)),
     ):
         response = await client.get("/ready")
 

@@ -11,14 +11,14 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from finora.core.database import get_db_session, get_db_session_factory
-from finora.core.enums import UserRole
-from finora.main import create_app
-from finora.modules.accounts.models import Account
-from finora.modules.identity.dependencies import CSRF_COOKIE, CSRF_HEADER
-from finora.modules.identity.models import User
-from finora.modules.ledger.models import JournalEntry, LedgerEntry
-from finora.modules.ledger.service import LedgerPostingService
+from joddi.core.database import get_db_session, get_db_session_factory
+from joddi.core.enums import UserRole
+from joddi.main import create_app
+from joddi.modules.accounts.models import Account
+from joddi.modules.identity.dependencies import CSRF_COOKIE, CSRF_HEADER
+from joddi.modules.identity.models import User
+from joddi.modules.ledger.models import JournalEntry, LedgerEntry
+from joddi.modules.ledger.service import LedgerPostingService
 
 
 @asynccontextmanager
@@ -382,7 +382,7 @@ async def test_fit8_reconciliation_pass_and_discrepancy_detection(
             invariants_found = {d["invariant"] for d in fail_run["discrepancies"]}
             assert {"I-2", "I-3"}.issubset(invariants_found)
         finally:
-            # Always restore exact ledger balance so finora_test stays balanced
+            # Always restore exact ledger balance so joddi_test stays balanced
             await migrator_db_session.execute(
                 update(Account)
                 .where(Account.id == acc_uuid)

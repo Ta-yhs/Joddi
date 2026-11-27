@@ -1,4 +1,4 @@
-name: Finora Lite CI
+name: Joddi Lite CI
 
 on:
   push:
@@ -35,10 +35,10 @@ jobs:
           --health-retries 10
 
     env:
-      DATABASE_URL: postgresql+asyncpg://finora_app:finora_app_dev_pw@localhost:5432/finora_test
-      DATABASE_MIGRATION_URL: postgresql+asyncpg://finora_migrator:finora_migrator_dev_pw@localhost:5432/finora_test
-      TEST_DATABASE_URL: postgresql+asyncpg://finora_app:finora_app_dev_pw@localhost:5432/finora_test
-      TEST_DATABASE_MIGRATION_URL: postgresql+asyncpg://finora_migrator:finora_migrator_dev_pw@localhost:5432/finora_test
+      DATABASE_URL: postgresql+asyncpg://joddi_app:joddi_app_dev_pw@localhost:5432/joddi_test
+      DATABASE_MIGRATION_URL: postgresql+asyncpg://joddi_migrator:joddi_migrator_dev_pw@localhost:5432/joddi_test
+      TEST_DATABASE_URL: postgresql+asyncpg://joddi_app:joddi_app_dev_pw@localhost:5432/joddi_test
+      TEST_DATABASE_MIGRATION_URL: postgresql+asyncpg://joddi_migrator:joddi_migrator_dev_pw@localhost:5432/joddi_test
       REDIS_URL: redis://localhost:6379/0
       JWT_SECRET_KEY: ci-test-secret-key-at-least-32-characters-long
       AI_PROVIDER: mock
@@ -76,7 +76,7 @@ jobs:
 
       - name: Run pytest suite
         working-directory: backend
-        run: uv run pytest --cov=finora --cov-report=term-missing
+        run: uv run pytest --cov=joddi --cov-report=term-missing
 
   frontend:
     name: Shared & Frontend (OpenAPI Drift, Typecheck, Tests, Lint, Build)
@@ -93,7 +93,7 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
 
-      - name: OpenAPI TypeScript client drift check (@finora/shared)
+      - name: OpenAPI TypeScript client drift check (@joddi/shared)
         run: npm run openapi:check
 
       - name: Shared package typecheck & unit tests

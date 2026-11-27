@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from finora.main import create_app
+from joddi.main import create_app
 
 
 def main() -> None:

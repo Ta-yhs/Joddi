@@ -1,5 +1,5 @@
 import createClient, { type Middleware } from "openapi-fetch";
-import type { paths } from "@finora/shared/api";
+import type { paths } from "@joddi/shared/api";
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -18,7 +18,7 @@ function readCookie(name: string): string | null {
 const securityMiddleware: Middleware = {
   onRequest({ request }) {
     if (MUTATING_METHODS.has(request.method.toUpperCase())) {
-      const csrfToken = readCookie("finora_csrf");
+      const csrfToken = readCookie("joddi_csrf");
       if (csrfToken && !request.headers.has("X-CSRF-Token")) {
         request.headers.set("X-CSRF-Token", csrfToken);
       }

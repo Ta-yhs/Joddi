@@ -14,22 +14,22 @@ from hypothesis import strategies as st
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from finora.core.enums import (
+from joddi.core.enums import (
     CurrencyCode,
     TransactionCategory,
     UserRole,
     UserStatus,
 )
-from finora.core.errors import AppError, ErrorCode
-from finora.modules.accounts.models import Account
-from finora.modules.accounts.service import AccountService
-from finora.modules.identity.models import User
-from finora.modules.ledger.models import JournalEntry, LedgerEntry
-from finora.modules.ledger.service import LedgerPostingService
-from finora.modules.transactions.idempotency import compute_request_hash
-from finora.modules.transactions.models import Transaction
-from finora.modules.transactions.schemas import DepositRequest, TransferRequest, WithdrawalRequest
-from finora.modules.transactions.service import MoneyMovementResult, TransactionService
+from joddi.core.errors import AppError, ErrorCode
+from joddi.modules.accounts.models import Account
+from joddi.modules.accounts.service import AccountService
+from joddi.modules.identity.models import User
+from joddi.modules.ledger.models import JournalEntry, LedgerEntry
+from joddi.modules.ledger.service import LedgerPostingService
+from joddi.modules.transactions.idempotency import compute_request_hash
+from joddi.modules.transactions.models import Transaction
+from joddi.modules.transactions.schemas import DepositRequest, TransferRequest, WithdrawalRequest
+from joddi.modules.transactions.service import MoneyMovementResult, TransactionService
 
 
 async def _seed_user_and_account(

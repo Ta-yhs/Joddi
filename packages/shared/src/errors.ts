@@ -1,6 +1,6 @@
 export type LanguageCode = "en" | "th";
 
-export type FinoraErrorCode =
+export type JoddiErrorCode =
   | "INVALID_REQUEST"
   | "AUTH_UNAUTHORIZED"
   | "AUTH_INVALID_CREDENTIALS"
@@ -36,7 +36,7 @@ export interface ApiErrorEnvelope {
   timestamp: string;
 }
 
-const ERROR_MESSAGES: Record<FinoraErrorCode, Record<LanguageCode, string>> = {
+const ERROR_MESSAGES: Record<JoddiErrorCode, Record<LanguageCode, string>> = {
   INVALID_REQUEST: {
     en: "The request could not be processed. Please check your input.",
     th: "ไม่สามารถประมวลผลคำขอได้ กรุณาตรวจสอบข้อมูลอีกครั้ง",
@@ -149,7 +149,7 @@ export function getErrorMessage(
   fallback?: string,
 ): string {
   if (code && code in ERROR_MESSAGES) {
-    return ERROR_MESSAGES[code as FinoraErrorCode][language];
+    return ERROR_MESSAGES[code as JoddiErrorCode][language];
   }
   return fallback || ERROR_MESSAGES.INTERNAL_SERVER_ERROR[language];
 }

@@ -11,7 +11,7 @@ from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finora.core.enums import (
+from joddi.core.enums import (
     AccountStatus,
     AIMessageRole,
     AIToolOutcome,
@@ -25,7 +25,7 @@ from finora.core.enums import (
     TransactionType,
     UserRole,
 )
-from finora.core.models import (
+from joddi.core.models import (
     Account,
     AIConversation,
     AIMessage,
@@ -52,7 +52,7 @@ async def _create_user_and_account(
 ) -> tuple[User, Account]:
     gl_2000 = await _get_gl_account(session, f"2000-{currency.value}")
     user = User(
-        email=f"test-{uuid4().hex}@finora.local",
+        email=f"test-{uuid4().hex}@joddi.local",
         password_hash="$argon2id$v=19$m=65536,t=3,p=4$dummyhash",
         display_name="Test Customer",
         role=UserRole.CUSTOMER.value,
@@ -142,7 +142,7 @@ async def test_canonical_gl_accounts_seeded(app_db_session: AsyncSession) -> Non
 async def test_fit7_app_role_cannot_update_or_delete_immutable_tables(
     app_db_session: AsyncSession,
 ) -> None:
-    """FIT-7: UPDATE/DELETE on journal_entries, ledger_entries, audit_logs fail as finora_app."""
+    """FIT-7: UPDATE/DELETE on journal_entries, ledger_entries, audit_logs fail as joddi_app."""
     user, account = await _create_user_and_account(app_db_session)
     _, journal, lines = await _post_balanced_deposit(
         app_db_session, user, account, Decimal("500.0000")
@@ -203,7 +203,7 @@ async def test_fit7_immutability_trigger_blocks_even_table_owner(
     app_db_session: AsyncSession,
     migrator_db_session: AsyncSession,
 ) -> None:
-    """FIT-7 Defense-in-depth: BEFORE UPDATE/DELETE trigger blocks even finora_migrator."""
+    """FIT-7 Defense-in-depth: BEFORE UPDATE/DELETE trigger blocks even joddi_migrator."""
     user, account = await _create_user_and_account(app_db_session)
     _, journal, lines = await _post_balanced_deposit(
         app_db_session, user, account, Decimal("250.0000")

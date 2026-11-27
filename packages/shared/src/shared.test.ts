@@ -5,7 +5,7 @@ import { getErrorMessage, isApiErrorEnvelope } from "./errors.ts";
 import { getDictionary } from "./i18n/index.ts";
 import { compareAmounts, formatMoney, validateAmountString } from "./money.ts";
 
-describe("@finora/shared money helpers", () => {
+describe("@joddi/shared money helpers", () => {
   it("validates currency minor units without float math", () => {
     assert.deepEqual(validateAmountString("250000", "LAK"), {
       valid: true,
@@ -37,8 +37,8 @@ describe("@finora/shared money helpers", () => {
   });
 });
 
-describe("@finora/shared errors, datetime, and i18n", () => {
-  it("maps Finora error codes to en and th messages", () => {
+describe("@joddi/shared errors, datetime, and i18n", () => {
+  it("maps Joddi error codes to en and th messages", () => {
     assert.match(getErrorMessage("INSUFFICIENT_FUNDS", "en"), /Insufficient balance/);
     assert.match(getErrorMessage("INSUFFICIENT_FUNDS", "th"), /ยอดเงินคงเหลือไม่เพียงพอ/);
     assert.equal(

@@ -11,7 +11,7 @@ RUN npm ci
 COPY contracts ./contracts
 COPY packages/shared ./packages/shared
 COPY frontend ./frontend
-RUN npm -w finora-frontend run build
+RUN npm -w joddi-frontend run build
 
 FROM caddy:2-alpine AS runtime
 

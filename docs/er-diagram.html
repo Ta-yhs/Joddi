@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Finora — Database ER Diagram (13 Tables)</title>
+  <title>Joddi — Database ER Diagram (13 Tables)</title>
   <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
   <style>
     :root {
@@ -407,7 +407,7 @@
     <div class="brand">
       <div class="brand-badge">ER</div>
       <div class="brand-title">
-        <h1>Finora — Database ER Diagram</h1>
+        <h1>Joddi — Database ER Diagram</h1>
         <p>13 Tables • Identity, Core Banking &amp; Ledger, AI Assistant, Integrity &amp; Audit</p>
       </div>
     </div>
@@ -902,7 +902,7 @@
       });
 
       try {
-        const renderId = "finora-er-" + Date.now();
+        const renderId = "joddi-er-" + Date.now();
         const { svg } = await mermaid.render(renderId, MERMAID_SOURCE);
         output.innerHTML = svg;
         if (shouldFit) {
@@ -1015,7 +1015,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "finora-er-diagram.svg";
+      a.download = "joddi-er-diagram.svg";
       a.click();
       URL.revokeObjectURL(url);
       showToast("ดาวน์โหลด SVG แล้ว");
@@ -1055,7 +1055,7 @@
             const pngUrl = URL.createObjectURL(pngBlob);
             const a = document.createElement("a");
             a.href = pngUrl;
-            a.download = "finora-er-diagram.png";
+            a.download = "joddi-er-diagram.png";
             a.click();
             URL.revokeObjectURL(pngUrl);
             showToast("ดาวน์โหลด PNG (2x) แล้ว");

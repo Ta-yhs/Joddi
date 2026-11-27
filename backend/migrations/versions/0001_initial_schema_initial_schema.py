@@ -648,13 +648,13 @@ def upgrade() -> None:
         """
         DO $$
         BEGIN
-            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'finora_app') THEN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'joddi_app') THEN
                 REVOKE UPDATE, DELETE, TRUNCATE
                     ON TABLE journal_entries, ledger_entries, audit_logs
-                    FROM finora_app;
+                    FROM joddi_app;
                 GRANT SELECT, INSERT
                     ON TABLE journal_entries, ledger_entries, audit_logs
-                    TO finora_app;
+                    TO joddi_app;
             END IF;
         END
         $$;

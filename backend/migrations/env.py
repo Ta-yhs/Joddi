@@ -1,4 +1,4 @@
-"""Async Alembic environment using DATABASE_MIGRATION_URL (finora_migrator role)."""
+"""Async Alembic environment using DATABASE_MIGRATION_URL (joddi_migrator role)."""
 
 import asyncio
 from logging.config import fileConfig
@@ -8,9 +8,9 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-import finora.core.models  # noqa: F401
-from finora.core.config import get_settings
-from finora.core.database import Base
+import joddi.core.models  # noqa: F401
+from joddi.core.config import get_settings
+from joddi.core.database import Base
 
 config = context.config
 

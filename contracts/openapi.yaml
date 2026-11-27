@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Finora Lite API
+  title: Joddi Lite API
   version: 1.0.0
   description: >
-    REST API contract for Finora Lite — a simulated digital banking platform
+    REST API contract for Joddi Lite — a simulated digital banking platform
     with a double-entry ledger core, PostgreSQL-backed idempotency, and a
     read-only multilingual AI finance assistant. All money is simulated.
 servers:
@@ -873,7 +873,7 @@ components:
     accessCookie:
       type: apiKey
       in: cookie
-      name: finora_access_token
+      name: joddi_access_token
     csrfHeader:
       type: apiKey
       in: header

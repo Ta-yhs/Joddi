@@ -1,4 +1,4 @@
-"""Pytest shared fixtures for Finora Lite backend tests."""
+"""Pytest shared fixtures for Joddi Lite backend tests."""
 
 from __future__ import annotations
 
@@ -15,16 +15,16 @@ os.environ.setdefault("AI_PROVIDER", "mock")
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-at-least-32-characters-long")
 
 DEFAULT_TEST_APP_DB_URL = (
-    "postgresql+asyncpg://finora_app:finora_app_dev_pw@localhost:5432/finora_test"
+    "postgresql+asyncpg://joddi_app:joddi_app_dev_pw@localhost:5432/joddi_test"
 )
 DEFAULT_TEST_MIGRATOR_DB_URL = (
-    "postgresql+asyncpg://finora_migrator:finora_migrator_dev_pw@localhost:5432/finora_test"
+    "postgresql+asyncpg://joddi_migrator:joddi_migrator_dev_pw@localhost:5432/joddi_test"
 )
 
-from finora.core.config import get_settings  # noqa: E402
-from finora.core.database import get_db_session, get_db_session_factory  # noqa: E402
-from finora.core.rate_limit import reset_fallback_rate_limiter  # noqa: E402
-from finora.main import create_app  # noqa: E402
+from joddi.core.config import get_settings  # noqa: E402
+from joddi.core.database import get_db_session, get_db_session_factory  # noqa: E402
+from joddi.core.rate_limit import reset_fallback_rate_limiter  # noqa: E402
+from joddi.main import create_app  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +35,7 @@ def _reset_rate_limiter() -> None:
 
 @pytest.fixture
 async def test_session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    """Session factory connected to finora_test (finora_app) sized for concurrency FIT tests."""
+    """Session factory connected to joddi_test (joddi_app) sized for concurrency FIT tests."""
     db_url = os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_APP_DB_URL)
     engine = create_async_engine(
         db_url,
@@ -56,7 +56,7 @@ async def test_session_factory() -> AsyncIterator[async_sessionmaker[AsyncSessio
 async def client(
     test_session_factory: async_sessionmaker[AsyncSession],
 ) -> AsyncIterator[AsyncClient]:
-    """Provide an async HTTPX client wired to FastAPI backed by finora_test (finora_app role)."""
+    """Provide an async HTTPX client wired to FastAPI backed by joddi_test (joddi_app role)."""
     get_settings.cache_clear()
 
     async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -81,14 +81,14 @@ async def client(
 async def app_db_session(
     test_session_factory: async_sessionmaker[AsyncSession],
 ) -> AsyncIterator[AsyncSession]:
-    """AsyncSession connected to finora_test using the restricted finora_app role."""
+    """AsyncSession connected to joddi_test using the restricted joddi_app role."""
     async with test_session_factory() as session:
         yield session
 
 
 @pytest.fixture
 async def migrator_db_session() -> AsyncIterator[AsyncSession]:
-    """AsyncSession connected to finora_test using the finora_migrator schema-owner role."""
+    """AsyncSession connected to joddi_test using the joddi_migrator schema-owner role."""
     db_url = os.environ.get("TEST_DATABASE_MIGRATION_URL", DEFAULT_TEST_MIGRATOR_DB_URL)
     engine = create_async_engine(db_url, pool_pre_ping=True)
     session_factory = async_sessionmaker(
