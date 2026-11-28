@@ -66,8 +66,8 @@ class Settings(BaseSettings):
     limit_simulated_deposit_max_usd: Decimal = Decimal("5000.00")
     limit_simulated_deposit_max_thb: Decimal = Decimal("160000.00")
 
-    # AI Assistant (DeepSeek OpenAI-compatible + Mock provider)
-    ai_provider: Literal["deepseek", "mock"] = "mock"
+    # AI Assistant (DeepSeek / Gemini / NVIDIA NIM OpenAI-compatible + Mock provider)
+    ai_provider: Literal["deepseek", "gemini", "nvidia", "mock"] = "mock"
     ai_api_key: str = ""
     ai_base_url: str = "https://api.deepseek.com"
     ai_model: str = "deepseek-chat"

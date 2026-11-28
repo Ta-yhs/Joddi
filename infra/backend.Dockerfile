@@ -10,6 +10,7 @@ COPY backend/pyproject.toml backend/uv.lock* backend/.python-version ./
 RUN uv sync --no-install-project --no-dev
 
 COPY backend/src ./src
+COPY backend/scripts ./scripts
 COPY backend/alembic.ini ./
 COPY backend/migrations ./migrations
 RUN uv sync --no-dev

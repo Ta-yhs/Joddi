@@ -1,15 +1,200 @@
 @import "tailwindcss";
 
+/* Class-based dark mode: <html class="dark"> (default) / no class = Stake-style light mode. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* -------------------------------------------------------------------------
+ * Joddi Design Tokens
+ * Light (Stake minimal) on :root, Dark (Obsidian / FlowFin) on .dark
+ * ------------------------------------------------------------------------- */
+:root {
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f1f5f9;
+  --border-subtle: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-muted: #64748b;
+  --accent-primary: #0f172a;
+  --accent-primary-hover: #1e293b;
+  --accent-primary-fg: #ffffff;
+  --accent-link: #2563eb;
+  --accent-ai: #a3e635;
+  --accent-ai-fg: #0f172a;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.06);
+  --overlay: rgb(15 23 42 / 0.45);
+}
+
+.dark {
+  --bg-canvas: #090c12;
+  --bg-surface: #121620;
+  --bg-elevated: #1a202e;
+  --border-subtle: #232a3b;
+  --text-primary: #f3f6fc;
+  --text-muted: #8b95a8;
+  --accent-primary: #3b82f6;
+  --accent-primary-hover: #2563eb;
+  --accent-primary-fg: #ffffff;
+  --accent-link: #60a5fa;
+  --accent-ai: #c4f82a;
+  --accent-ai-fg: #090c12;
+  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.02) inset;
+  --overlay: rgb(3 5 9 / 0.72);
+}
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-line: var(--border-subtle);
+  --color-fg: var(--text-primary);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-primary-hover);
+  --color-accent-fg: var(--accent-primary-fg);
+  --color-link: var(--accent-link);
+  --color-ai: var(--accent-ai);
+  --color-ai-fg: var(--accent-ai-fg);
+  --color-overlay: var(--overlay);
+
+  /* Currency strips (FlowFin) */
+  --color-thb: #38bdf8;
+  --color-usd: #10b981;
+  --color-lak: #f59e0b;
+
+  /* Semantic status */
+  --color-credit: #10b981;
+  --color-debit: #f43f5e;
+  --color-sim: #f59e0b;
+
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Thai", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --shadow-card: var(--shadow-card);
+}
+
 @layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
-    font-family:
-      ui-sans-serif,
-      system-ui,
-      -apple-system,
-      BlinkMacSystemFont,
-      "Segoe UI",
-      Roboto,
-      "Noto Sans Thai",
-      sans-serif;
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    min-height: 100dvh;
+  }
+
+  /* Thai script reads better with slightly taller lines. */
+  html[lang="th"] body {
+    line-height: 1.6;
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--accent-primary) 30%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-link);
+    outline-offset: 2px;
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: var(--date-icon-filter, none);
+  }
+
+  .dark input[type="date"] {
+    --date-icon-filter: invert(0.8);
+  }
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono-code {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  .scrollbar-subtle {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-subtle) transparent;
+  }
+
+  .scrollbar-subtle::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .scrollbar-subtle::-webkit-scrollbar-thumb {
+    background-color: var(--border-subtle);
+    border-radius: 9999px;
+  }
+
+  .scrollbar-subtle::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+/* Motion: subtle and always respectful of prefers-reduced-motion. */
+@keyframes joddi-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes joddi-pulse-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+@keyframes joddi-sparkle {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.12) rotate(12deg);
+  }
+}
+
+.animate-fade-up {
+  animation: joddi-fade-up 0.28s ease-out both;
+}
+
+.animate-dot {
+  animation: joddi-pulse-dot 1.2s infinite ease-in-out;
+}
+
+.animate-sparkle {
+  animation: joddi-sparkle 2.4s infinite ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

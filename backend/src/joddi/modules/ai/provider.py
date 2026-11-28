@@ -1,4 +1,4 @@
-"""Swappable AI Provider abstraction with DeepSeek (OpenAI-compatible) and Mock adapters."""
+"""Swappable AI Provider abstraction (DeepSeek, Gemini, NVIDIA NIM, and Mock)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ class ToolCallRequest:
     id: str
     name: str
     arguments: dict[str, Any]
+    extra_content: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -47,11 +48,20 @@ class AIProvider(Protocol):
     ) -> AIProviderResponse: ...
 
 
-class DeepSeekProvider:
-    """DeepSeek API adapter using the OpenAI-compatible async client."""
+GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+GEMINI_DEFAULT_MODEL = "gemini-2.5-flash"
+NVIDIA_OPENAI_BASE_URL = "https://integrate.api.nvidia.com/v1"
+NVIDIA_DEFAULT_MODEL = "meta/llama-3.3-70b-instruct"
+DEEPSEEK_DEFAULT_BASE_URL = "https://api.deepseek.com"
+DEEPSEEK_DEFAULT_MODEL = "deepseek-chat"
+
+
+class OpenAICompatibleProvider:
+    """OpenAI-compatible async adapter supporting DeepSeek and Google Gemini endpoints."""
 
     def __init__(self, api_key: str, base_url: str, model: str, timeout: float = 30.0) -> None:
         self._model = model
+        self._base_url = base_url
         self._client = AsyncOpenAI(
             api_key=api_key,
             base_url=base_url,
@@ -71,8 +81,9 @@ class DeepSeekProvider:
             if msg.name is not None:
                 entry["name"] = msg.name
             if msg.tool_calls:
-                entry["tool_calls"] = [
-                    {
+                serialized_calls: list[dict[str, Any]] = []
+                for tc in msg.tool_calls:
+                    tc_dict: dict[str, Any] = {
                         "id": tc.id,
                         "type": "function",
                         "function": {
@@ -80,8 +91,12 @@ class DeepSeekProvider:
                             "arguments": json.dumps(tc.arguments, separators=(",", ":")),
                         },
                     }
-                    for tc in msg.tool_calls
-                ]
+                    if tc.extra_content is not None:
+                        tc_dict["extra_content"] = tc.extra_content
+                    serialized_calls.append(tc_dict)
+                entry["tool_calls"] = serialized_calls
+                if not msg.content:
+                    entry["content"] = None
             formatted_messages.append(entry)
 
         kwargs: dict[str, Any] = {
@@ -100,19 +115,29 @@ class DeepSeekProvider:
             for tc in choice.tool_calls:
                 raw_args = tc.function.arguments or "{}"
                 args_dict = json.loads(raw_args) if isinstance(raw_args, str) else {}
+                tc_dumped = tc.model_dump(exclude_none=True)
+                raw_extra = tc_dumped.get("extra_content")
+                extra_content = raw_extra if isinstance(raw_extra, dict) else None
                 parsed_tool_calls.append(
                     ToolCallRequest(
-                        id=tc.id,
+                        id=tc.id or f"call_{uuid4().hex[:12]}",
                         name=tc.function.name,
                         arguments=args_dict if isinstance(args_dict, dict) else {},
+                        extra_content=extra_content,
                     )
                 )
 
         return AIProviderResponse(
             content=choice.content or "",
             tool_calls=parsed_tool_calls,
-            model=completion.model,
+            model=completion.model or self._model,
         )
+
+
+# Backward-compatible aliases
+DeepSeekProvider = OpenAICompatibleProvider
+GeminiProvider = OpenAICompatibleProvider
+NvidiaProvider = OpenAICompatibleProvider
 
 
 def _contains_thai(text: str) -> bool:
@@ -369,15 +394,56 @@ class MockAIProvider:
 
 
 def get_ai_provider(settings: Settings | None = None) -> AIProvider:
-    """Instantiate configured AI provider (DeepSeek or Mock)."""
+    """Instantiate configured AI provider (DeepSeek, Gemini, or Mock)."""
     cfg = settings or get_settings()
     if cfg.ai_provider == "deepseek":
         if not cfg.ai_api_key:
             raise ValueError("AI_API_KEY must be set when AI_PROVIDER=deepseek")
         return DeepSeekProvider(
             api_key=cfg.ai_api_key,
-            base_url=cfg.ai_base_url,
-            model=cfg.ai_model,
+            base_url=cfg.ai_base_url or DEEPSEEK_DEFAULT_BASE_URL,
+            model=cfg.ai_model or DEEPSEEK_DEFAULT_MODEL,
+            timeout=cfg.ai_timeout_seconds,
+        )
+    if cfg.ai_provider == "gemini":
+        if not cfg.ai_api_key:
+            raise ValueError("AI_API_KEY must be set when AI_PROVIDER=gemini")
+        base_url = (
+            GEMINI_OPENAI_BASE_URL
+            if (not cfg.ai_base_url or cfg.ai_base_url == DEEPSEEK_DEFAULT_BASE_URL)
+            else cfg.ai_base_url
+        )
+        model = (
+            GEMINI_DEFAULT_MODEL
+            if (not cfg.ai_model or cfg.ai_model == DEEPSEEK_DEFAULT_MODEL)
+            else cfg.ai_model
+        )
+        return GeminiProvider(
+            api_key=cfg.ai_api_key,
+            base_url=base_url,
+            model=model,
+            timeout=cfg.ai_timeout_seconds,
+        )
+    if cfg.ai_provider == "nvidia":
+        if not cfg.ai_api_key:
+            raise ValueError("AI_API_KEY must be set when AI_PROVIDER=nvidia")
+        base_url = (
+            NVIDIA_OPENAI_BASE_URL
+            if (
+                not cfg.ai_base_url
+                or cfg.ai_base_url in (DEEPSEEK_DEFAULT_BASE_URL, GEMINI_OPENAI_BASE_URL)
+            )
+            else cfg.ai_base_url
+        )
+        model = (
+            NVIDIA_DEFAULT_MODEL
+            if (not cfg.ai_model or cfg.ai_model in (DEEPSEEK_DEFAULT_MODEL, GEMINI_DEFAULT_MODEL))
+            else cfg.ai_model
+        )
+        return NvidiaProvider(
+            api_key=cfg.ai_api_key,
+            base_url=base_url,
+            model=model,
             timeout=cfg.ai_timeout_seconds,
         )
     return MockAIProvider()

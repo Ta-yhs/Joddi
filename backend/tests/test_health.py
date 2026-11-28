@@ -17,7 +17,17 @@ from joddi.core.security import (
     mask_account_number,
     verify_password,
 )
-from joddi.modules.ai.provider import ChatMessage, MockAIProvider, get_ai_provider
+from joddi.modules.ai.provider import (
+    GEMINI_DEFAULT_MODEL,
+    GEMINI_OPENAI_BASE_URL,
+    NVIDIA_DEFAULT_MODEL,
+    NVIDIA_OPENAI_BASE_URL,
+    ChatMessage,
+    GeminiProvider,
+    MockAIProvider,
+    NvidiaProvider,
+    get_ai_provider,
+)
 
 
 async def test_health_endpoint(client: AsyncClient) -> None:
@@ -104,3 +114,27 @@ async def test_mock_ai_provider_bilingual() -> None:
 def test_deepseek_provider_requires_api_key() -> None:
     with pytest.raises(ValueError, match="AI_API_KEY"):
         get_ai_provider(Settings(ai_provider="deepseek", ai_api_key=""))
+
+
+def test_gemini_provider_requires_api_key_and_uses_defaults() -> None:
+    with pytest.raises(ValueError, match="AI_API_KEY"):
+        get_ai_provider(Settings(_env_file=None, ai_provider="gemini", ai_api_key=""))
+
+    provider = get_ai_provider(
+        Settings(_env_file=None, ai_provider="gemini", ai_api_key="test-gemini-key")
+    )
+    assert isinstance(provider, GeminiProvider)
+    assert provider._base_url == GEMINI_OPENAI_BASE_URL
+    assert provider._model == GEMINI_DEFAULT_MODEL
+
+
+def test_nvidia_provider_requires_api_key_and_uses_defaults() -> None:
+    with pytest.raises(ValueError, match="AI_API_KEY"):
+        get_ai_provider(Settings(_env_file=None, ai_provider="nvidia", ai_api_key=""))
+
+    provider = get_ai_provider(
+        Settings(_env_file=None, ai_provider="nvidia", ai_api_key="nvapi-test-key")
+    )
+    assert isinstance(provider, NvidiaProvider)
+    assert provider._base_url == NVIDIA_OPENAI_BASE_URL
+    assert provider._model == NVIDIA_DEFAULT_MODEL

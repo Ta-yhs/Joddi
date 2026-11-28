@@ -2,7 +2,7 @@
 	dev-backend dev-frontend \
 	lint lint-backend lint-shared lint-frontend format \
 	test test-backend test-shared test-e2e \
-	migrate migrate-new \
+	migrate migrate-new seed \
 	openapi-gen openapi-check \
 	docker-dev-up docker-dev-down docker-up docker-down
 
@@ -54,6 +54,9 @@ migrate: ## Apply Alembic database migrations using DATABASE_MIGRATION_URL
 
 migrate-new: ## Create a new Alembic revision (usage: make migrate-new MSG="init schema")
 	cd backend && uv run alembic revision --autogenerate -m "$(MSG)"
+
+seed: ## Seed deterministic demo users, accounts, and 4 months of ledger transactions
+	cd backend && uv run python scripts/seed_demo.py
 
 openapi-gen: ## Generate TypeScript schema from contracts/openapi.yaml into @joddi/shared
 	npm run openapi:gen
