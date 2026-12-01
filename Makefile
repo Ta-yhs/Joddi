@@ -1,7 +1,7 @@
 .PHONY: help setup setup-backend setup-frontend \
-	dev-backend dev-frontend \
-	lint lint-backend lint-shared lint-frontend format \
-	test test-backend test-shared test-e2e \
+	dev-backend dev-frontend dev-mobile \
+	lint lint-backend lint-shared lint-frontend lint-mobile format \
+	test test-backend test-shared test-mobile test-e2e \
 	migrate migrate-new seed \
 	openapi-gen openapi-check \
 	docker-dev-up docker-dev-down docker-up docker-down
@@ -15,7 +15,7 @@ setup: setup-backend setup-frontend ## Install all backend and JS workspace depe
 setup-backend: ## Sync Python 3.12 environment via uv
 	cd backend && uv sync
 
-setup-frontend: ## Install npm workspace dependencies (@joddi/shared + frontend) and generate OpenAPI TS types
+setup-frontend: ## Install npm workspace dependencies (@joddi/shared + frontend + mobile) and generate OpenAPI TS types
 	npm install && npm run openapi:gen
 
 dev-backend: ## Run FastAPI backend with hot reload
@@ -24,7 +24,10 @@ dev-backend: ## Run FastAPI backend with hot reload
 dev-frontend: ## Run Vite React frontend with hot reload
 	npm run dev:frontend
 
-lint: lint-backend lint-shared lint-frontend ## Run all backend, shared, and frontend lint + type checks
+dev-mobile: ## Run Expo Metro dev server for mobile app
+	npm run dev:mobile
+
+lint: lint-backend lint-shared lint-frontend lint-mobile ## Run all backend, shared, frontend, and mobile lint + type checks
 
 lint-backend: ## Run ruff check, ruff format check, and mypy strict
 	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy src
@@ -35,16 +38,22 @@ lint-shared: ## Run @joddi/shared TypeScript typecheck
 lint-frontend: ## Run frontend TypeScript typecheck and ESLint
 	npm run typecheck:frontend && npm run lint:frontend
 
+lint-mobile: ## Run mobile TypeScript typecheck and ESLint
+	npm run typecheck:mobile && npm run lint:mobile
+
 format: ## Auto-format backend code with ruff
 	cd backend && uv run ruff check --fix . && uv run ruff format .
 
-test: test-backend test-shared ## Run backend pytest and @joddi/shared unit tests
+test: test-backend test-shared test-mobile ## Run backend pytest, @joddi/shared, and mobile Jest tests
 
 test-backend: ## Run pytest in backend/
 	cd backend && uv run pytest
 
 test-shared: ## Run @joddi/shared unit tests
 	npm run test:shared
+
+test-mobile: ## Run mobile Jest + React Native Testing Library tests
+	npm run test:mobile
 
 test-e2e: ## Run Playwright E2E tests in frontend/
 	npm run test:e2e

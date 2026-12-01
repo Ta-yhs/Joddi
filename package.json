@@ -3,7 +3,8 @@
   "private": true,
   "workspaces": [
     "packages/*",
-    "frontend"
+    "frontend",
+    "mobile"
   ],
   "scripts": {
     "openapi:gen": "npm -w @joddi/shared run openapi:gen",
@@ -14,6 +15,11 @@
     "build:frontend": "npm -w joddi-frontend run build",
     "typecheck:frontend": "npm -w joddi-frontend run typecheck",
     "lint:frontend": "npm -w joddi-frontend run lint",
-    "test:e2e": "npm -w joddi-frontend run test:e2e"
+    "test:e2e": "npm -w joddi-frontend run test:e2e",
+    "dev:mobile": "npm -w joddi-mobile run start",
+    "android:mobile": "npm -w joddi-mobile run android",
+    "typecheck:mobile": "npm -w joddi-mobile run typecheck",
+    "lint:mobile": "npm -w joddi-mobile run lint",
+    "test:mobile": "npm -w joddi-mobile run test"
   }
 }

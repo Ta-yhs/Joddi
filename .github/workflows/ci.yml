@@ -110,6 +110,15 @@ jobs:
       - name: Frontend production build
         run: npm run build:frontend
 
+      - name: Mobile TypeScript typecheck
+        run: npm run typecheck:mobile
+
+      - name: Mobile ESLint
+        run: npm run lint:mobile
+
+      - name: Mobile Jest + RNTL tests
+        run: npm run test:mobile
+
   e2e-smoke:
     name: E2E Smoke (Playwright Desktop + 360px Mobile)
     runs-on: ubuntu-latest
