@@ -19,22 +19,37 @@ from joddi.modules.identity.dependencies import (
     extract_bearer_token,
     get_client_ip,
     get_current_user,
+    get_optional_current_user,
     get_request_id,
     is_mobile_client,
     verify_csrf,
 )
+from joddi.modules.identity.mfa import MfaService
 from joddi.modules.identity.models import User
 from joddi.modules.identity.schemas import (
+    ForgotPasswordRequest,
     LoginRequest,
     LoginResponse,
     LogoutRequest,
+    MessageResponse,
+    MfaStatusResponse,
+    MfaStepUpRequest,
+    MfaStepUpResponse,
+    MfaTotpDisableRequest,
+    MfaTotpSetupResponse,
+    MfaTotpVerifyRequest,
+    MfaTotpVerifyResponse,
     MobileTokenPair,
     RefreshRequest,
     RefreshResponse,
     RegisterRequest,
     RegisterResponse,
+    ResendVerificationRequest,
+    ResetPasswordRequest,
     UpdateUserRequest,
     UserResponse,
+    VerifyEmailRequest,
+    VerifyEmailResponse,
 )
 from joddi.modules.identity.service import AuthService, AuthTokensResult
 
@@ -231,7 +246,7 @@ async def logout_user(
     request: Request,
     response: Response,
     payload: LogoutRequest | None = Body(default=None),
-    current_user: User = Depends(get_current_user),
+    current_user: User | None = Depends(get_optional_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> None:
     use_mobile_mode = is_mobile_client(request) or extract_bearer_token(request) is not None
@@ -284,3 +299,215 @@ async def update_current_user_profile(
         source_ip=get_client_ip(request),
     )
     return UserResponse.model_validate(updated)
+
+
+@auth_router.get(
+    "/mfa/status",
+    status_code=status.HTTP_200_OK,
+    response_model=MfaStatusResponse,
+    operation_id="getMfaStatus",
+)
+async def get_mfa_status(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> MfaStatusResponse:
+    data = await MfaService.get_status(session, user=current_user)
+    return MfaStatusResponse.model_validate(data)
+
+
+@auth_router.post(
+    "/mfa/totp/setup",
+    status_code=status.HTTP_200_OK,
+    response_model=MfaTotpSetupResponse,
+    operation_id="setupTotpMfa",
+    dependencies=[Depends(verify_csrf)],
+)
+async def setup_totp_mfa(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> MfaTotpSetupResponse:
+    data = await MfaService.setup_totp(
+        session,
+        user=current_user,
+        request_id=get_request_id(request),
+        source_ip=get_client_ip(request),
+    )
+    return MfaTotpSetupResponse(**data)
+
+
+@auth_router.post(
+    "/mfa/totp/verify-setup",
+    status_code=status.HTTP_200_OK,
+    response_model=MfaTotpVerifyResponse,
+    operation_id="verifyTotpMfaSetup",
+    dependencies=[
+        Depends(verify_csrf),
+        Depends(rate_limit_dependency("auth:mfa:verify-setup", limit=5, window_seconds=300)),
+    ],
+)
+async def verify_totp_mfa_setup(
+    payload: MfaTotpVerifyRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> MfaTotpVerifyResponse:
+    backup_codes = await MfaService.verify_totp_setup(
+        session,
+        user=current_user,
+        code=payload.code,
+        request_id=get_request_id(request),
+        source_ip=get_client_ip(request),
+    )
+    return MfaTotpVerifyResponse(enabled=True, backup_codes=backup_codes)
+
+
+@auth_router.post(
+    "/mfa/totp/disable",
+    status_code=status.HTTP_204_NO_CONTENT,
+    operation_id="disableTotpMfa",
+    dependencies=[
+        Depends(verify_csrf),
+        Depends(rate_limit_dependency("auth:mfa:disable", limit=5, window_seconds=300)),
+    ],
+)
+async def disable_totp_mfa(
+    payload: MfaTotpDisableRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await MfaService.disable_totp(
+        session,
+        user=current_user,
+        password=payload.password,
+        code=payload.code,
+        request_id=get_request_id(request),
+        source_ip=get_client_ip(request),
+    )
+
+
+@auth_router.post(
+    "/mfa/step-up",
+    status_code=status.HTTP_200_OK,
+    response_model=MfaStepUpResponse,
+    operation_id="verifyMfaStepUp",
+    dependencies=[
+        Depends(verify_csrf),
+        Depends(rate_limit_dependency("auth:mfa:step-up", limit=5, window_seconds=300)),
+    ],
+)
+async def verify_mfa_step_up(
+    payload: MfaStepUpRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> MfaStepUpResponse:
+    token, expires_in = await MfaService.create_step_up_token(
+        session,
+        user=current_user,
+        code=payload.code,
+        action=payload.action,
+        amount_str=payload.amount,
+        currency_code=payload.currency_code,
+        request_id=get_request_id(request),
+        source_ip=get_client_ip(request),
+    )
+    return MfaStepUpResponse(step_up_token=token, expires_in=expires_in)
+
+
+@auth_router.post(
+    "/verify-email",
+    status_code=status.HTTP_200_OK,
+    response_model=VerifyEmailResponse,
+    operation_id="verifyEmail",
+    dependencies=[Depends(rate_limit_dependency("auth:verify-email", limit=10, window_seconds=60))],
+)
+async def verify_email(
+    payload: VerifyEmailRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+) -> VerifyEmailResponse:
+    user = await AuthService.verify_email(
+        session,
+        raw_token=payload.token,
+        request_id=get_request_id(request),
+        source_ip=get_client_ip(request),
+    )
+    return VerifyEmailResponse(verified=True, email=user.email)
+
+
+@auth_router.post(
+    "/resend-verification",
+    status_code=status.HTTP_200_OK,
+    response_model=MessageResponse,
+    operation_id="resendVerificationEmail",
+    dependencies=[
+        Depends(rate_limit_dependency("auth:resend-verify", limit=3, window_seconds=900))
+    ],
+)
+async def resend_verification_email(
+    payload: ResendVerificationRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+) -> MessageResponse:
+    await AuthService.resend_verification(
+        session,
+        email=payload.email,
+        request_id=get_request_id(request),
+        source_ip=get_client_ip(request),
+    )
+    return MessageResponse(
+        message="If an unverified account exists for this email, a verification link has been sent."
+    )
+
+
+@auth_router.post(
+    "/forgot-password",
+    status_code=status.HTTP_200_OK,
+    response_model=MessageResponse,
+    operation_id="forgotPassword",
+    dependencies=[
+        Depends(rate_limit_dependency("auth:forgot-password", limit=5, window_seconds=900))
+    ],
+)
+async def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+) -> MessageResponse:
+    await AuthService.forgot_password(
+        session,
+        email=payload.email,
+        request_id=get_request_id(request),
+        source_ip=get_client_ip(request),
+    )
+    return MessageResponse(
+        message="If an account exists for this email, a password reset link has been sent."
+    )
+
+
+@auth_router.post(
+    "/reset-password",
+    status_code=status.HTTP_200_OK,
+    response_model=MessageResponse,
+    operation_id="resetPassword",
+    dependencies=[
+        Depends(rate_limit_dependency("auth:reset-password", limit=5, window_seconds=900))
+    ],
+)
+async def reset_password(
+    payload: ResetPasswordRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+) -> MessageResponse:
+    await AuthService.reset_password(
+        session,
+        raw_token=payload.token,
+        new_password=payload.new_password,
+        request_id=get_request_id(request),
+        source_ip=get_client_ip(request),
+    )
+    return MessageResponse(
+        message="Password has been reset. Please sign in with your new password."
+    )

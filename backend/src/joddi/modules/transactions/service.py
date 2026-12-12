@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -12,9 +11,9 @@ from uuid import UUID
 
 from fastapi import status
 from sqlalchemy import and_, or_, select, tuple_
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from joddi.core.config import get_settings
 from joddi.core.enums import (
     AccountStatus,
     AuditResult,
@@ -24,7 +23,7 @@ from joddi.core.enums import (
     TransactionStatus,
     TransactionType,
 )
-from joddi.core.errors import AppError, ErrorBody, ErrorCode, ErrorEnvelope
+from joddi.core.errors import AppError, ErrorCode
 from joddi.core.money import (
     format_monetary_amount,
     get_currency_limits,
@@ -35,10 +34,17 @@ from joddi.core.security import mask_account_number
 from joddi.modules.accounts.models import Account
 from joddi.modules.accounts.service import AccountService
 from joddi.modules.audit.service import AuditService
+from joddi.modules.fx.service import FxConversionQuote, FxService
+from joddi.modules.holds_fees.service import AccountHoldService
+from joddi.modules.identity.mfa import MfaService
 from joddi.modules.identity.models import User
 from joddi.modules.ledger.models import JournalEntry
 from joddi.modules.ledger.service import LedgerPostingService, PostingLine
-from joddi.modules.transactions.idempotency import IdempotencyService
+from joddi.modules.transactions.idempotency import (
+    IdempotencyService,
+    MoneyMovementResult,
+    run_idempotent_with_retry,
+)
 from joddi.modules.transactions.models import Transaction
 from joddi.modules.transactions.schemas import (
     DepositRequest,
@@ -49,19 +55,6 @@ from joddi.modules.transactions.schemas import (
     TransferRequest,
     WithdrawalRequest,
 )
-
-MAX_RETRY_ATTEMPTS = 3
-RETRY_BACKOFF_SECONDS = (0.02, 0.05, 0.12)
-RETRYABLE_SQLSTATES = frozenset({"40P01", "40001"})
-
-
-@dataclass(frozen=True)
-class MoneyMovementResult:
-    """Result of an idempotent money-moving operation (new or replayed)."""
-
-    status_code: int
-    body: dict[str, Any]
-    replayed: bool = False
 
 
 @dataclass(frozen=True)
@@ -77,23 +70,38 @@ class _FailedTxnContext:
     memo: str | None
 
 
-def _is_retryable_db_error(exc: DBAPIError) -> bool:
-    orig = getattr(exc, "orig", None)
-    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
-    return sqlstate in RETRYABLE_SQLSTATES
-
-
-def _build_error_snapshot(exc: AppError, request_id: UUID) -> dict[str, Any]:
-    envelope = ErrorEnvelope(
-        error=ErrorBody(code=exc.code.value, message=exc.message, details=exc.details),
-        request_id=str(request_id),
-        timestamp=datetime.now(UTC),
-    )
-    return envelope.model_dump(mode="json")
-
-
 class TransactionService:
     """Orchestrates idempotent, deadlock-safe, double-entry money movements and history."""
+
+    @classmethod
+    async def _require_verified_email_if_enforced(
+        cls,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        user: User,
+        request_id: UUID,
+        source_ip: str | None,
+    ) -> None:
+        if not get_settings().require_email_verification:
+            return
+        if user.email_verified_at is not None:
+            return
+        await cls._log_authz_denied(
+            session_factory,
+            user=user,
+            target_type="user",
+            target_id=str(user.id),
+            reason="email_not_verified",
+            request_id=request_id,
+            source_ip=source_ip,
+        )
+        raise AppError(
+            code=ErrorCode.EMAIL_NOT_VERIFIED,
+            message=(
+                "Verify your email address before performing outgoing withdrawals or transfers."
+            ),
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
 
     @staticmethod
     async def _log_authz_denied(
@@ -133,100 +141,38 @@ class TransactionService:
         posting_fn: Callable[[AsyncSession, UUID], Awaitable[TransactionResponse]],
         failed_ctx_provider: Callable[[], _FailedTxnContext | None] | None = None,
     ) -> MoneyMovementResult:
-        claim = await IdempotencyService.claim_or_replay(
+        async def _record_failed_txn(exc: AppError) -> UUID | None:
+            ctx = failed_ctx_provider() if failed_ctx_provider else None
+            if ctx is None:
+                return None
+            async with session_factory() as fail_session:
+                failed_txn = Transaction(
+                    type=ctx.txn_type.value,
+                    status=TransactionStatus.FAILED.value,
+                    source_account_id=ctx.source_account_id,
+                    destination_account_id=ctx.destination_account_id,
+                    amount=ctx.amount,
+                    currency_code=ctx.currency_code.value,
+                    category=ctx.category.value,
+                    initiated_by_user_id=user.id,
+                    memo=ctx.memo,
+                    failure_reason=f"{exc.code.value}: {exc.message}",
+                )
+                fail_session.add(failed_txn)
+                await fail_session.flush()
+                failed_txn_id = failed_txn.id
+                await fail_session.commit()
+                return failed_txn_id
+
+        return await run_idempotent_with_retry(
             session_factory,
             user_id=user.id,
             idempotency_key=idempotency_key,
             request_hash=request_hash,
+            request_id=request_id,
+            posting_fn=posting_fn,
+            on_app_error=_record_failed_txn,
         )
-        if not claim.claimed:
-            return MoneyMovementResult(
-                status_code=claim.status_code or status.HTTP_201_CREATED,
-                body=claim.response_body or {},
-                replayed=True,
-            )
-
-        last_db_error: DBAPIError | None = None
-        for attempt in range(MAX_RETRY_ATTEMPTS):
-            try:
-                async with session_factory() as session:
-                    txn_response = await posting_fn(session, claim.record_id)
-                    return MoneyMovementResult(
-                        status_code=status.HTTP_201_CREATED,
-                        body=txn_response.model_dump(mode="json"),
-                        replayed=False,
-                    )
-            except DBAPIError as exc:
-                if _is_retryable_db_error(exc) and attempt < MAX_RETRY_ATTEMPTS - 1:
-                    last_db_error = exc
-                    await asyncio.sleep(RETRY_BACKOFF_SECONDS[attempt])
-                    continue
-                err_body = _build_error_snapshot(
-                    AppError(
-                        code=ErrorCode.INTERNAL_SERVER_ERROR,
-                        message="Transaction could not be completed due to a database error.",
-                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    ),
-                    request_id,
-                )
-                await IdempotencyService.mark_failed(
-                    session_factory,
-                    record_id=claim.record_id,
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    response_body=err_body,
-                )
-                raise
-            except AppError as exc:
-                err_body = _build_error_snapshot(exc, request_id)
-                failed_txn_id: UUID | None = None
-                ctx = failed_ctx_provider() if failed_ctx_provider else None
-                if ctx is not None:
-                    async with session_factory() as fail_session:
-                        failed_txn = Transaction(
-                            type=ctx.txn_type.value,
-                            status=TransactionStatus.FAILED.value,
-                            source_account_id=ctx.source_account_id,
-                            destination_account_id=ctx.destination_account_id,
-                            amount=ctx.amount,
-                            currency_code=ctx.currency_code.value,
-                            category=ctx.category.value,
-                            initiated_by_user_id=user.id,
-                            memo=ctx.memo,
-                            failure_reason=f"{exc.code.value}: {exc.message}",
-                        )
-                        fail_session.add(failed_txn)
-                        await fail_session.flush()
-                        failed_txn_id = failed_txn.id
-                        await fail_session.commit()
-
-                await IdempotencyService.mark_failed(
-                    session_factory,
-                    record_id=claim.record_id,
-                    status_code=exc.status_code,
-                    response_body=err_body,
-                    transaction_id=failed_txn_id,
-                )
-                raise
-            except Exception:
-                err_body = _build_error_snapshot(
-                    AppError(
-                        code=ErrorCode.INTERNAL_SERVER_ERROR,
-                        message="An unexpected internal error occurred.",
-                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    ),
-                    request_id,
-                )
-                await IdempotencyService.mark_failed(
-                    session_factory,
-                    record_id=claim.record_id,
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    response_body=err_body,
-                )
-                raise
-
-        if last_db_error is not None:
-            raise last_db_error
-        raise RuntimeError("Unreachable retry loop exit.")
 
     @classmethod
     async def execute_deposit(
@@ -397,9 +343,37 @@ class TransactionService:
         request_hash: str,
         request_id: UUID,
         source_ip: str | None,
+        step_up_token: str | None = None,
+        mfa_code: str | None = None,
     ) -> MoneyMovementResult:
         amount = data.amount_decimal
         failed_ctx: _FailedTxnContext | None = None
+
+        per_txn_max = get_currency_limits(data.currency_code).per_transaction_max
+        if not await IdempotencyService.has_completed_replay(
+            session_factory,
+            user_id=user.id,
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+        ):
+            await cls._require_verified_email_if_enforced(
+                session_factory,
+                user=user,
+                request_id=request_id,
+                source_ip=source_ip,
+            )
+            if amount <= per_txn_max:
+                await MfaService.require_step_up_if_needed(
+                    session_factory,
+                    user=user,
+                    action="WITHDRAWAL",
+                    amount=amount,
+                    currency_code=data.currency_code,
+                    step_up_token=step_up_token,
+                    mfa_code=mfa_code,
+                    request_id=request_id,
+                    source_ip=source_ip,
+                )
 
         async def _post(session: AsyncSession, idem_record_id: UUID) -> TransactionResponse:
             nonlocal failed_ctx
@@ -484,16 +458,19 @@ class TransactionService:
                     },
                 )
 
-            if src.ledger_balance < amount:
+            held = await AccountHoldService.compute_held_balance(
+                session, src.id, now=datetime.now(UTC)
+            )
+            available = src.ledger_balance - held
+            if available < amount:
                 raise AppError(
                     code=ErrorCode.INSUFFICIENT_FUNDS,
-                    message="Source account does not have sufficient balance.",
+                    message="Source account does not have sufficient available balance.",
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     details={
                         "account_id": str(src.id),
-                        "available_balance": format_monetary_amount(
-                            src.ledger_balance, data.currency_code
-                        ),
+                        "available_balance": format_monetary_amount(available, data.currency_code),
+                        "held_balance": format_monetary_amount(held, data.currency_code),
                         "requested_amount": format_monetary_amount(amount, data.currency_code),
                         "currency_code": data.currency_code.value,
                     },
@@ -587,9 +564,38 @@ class TransactionService:
         request_hash: str,
         request_id: UUID,
         source_ip: str | None,
+        step_up_token: str | None = None,
+        mfa_code: str | None = None,
+        enforce_step_up: bool = True,
     ) -> MoneyMovementResult:
         amount = data.amount_decimal
         failed_ctx: _FailedTxnContext | None = None
+
+        per_txn_max = get_currency_limits(data.currency_code).per_transaction_max
+        if not await IdempotencyService.has_completed_replay(
+            session_factory,
+            user_id=user.id,
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+        ):
+            await cls._require_verified_email_if_enforced(
+                session_factory,
+                user=user,
+                request_id=request_id,
+                source_ip=source_ip,
+            )
+            if enforce_step_up and amount <= per_txn_max:
+                await MfaService.require_step_up_if_needed(
+                    session_factory,
+                    user=user,
+                    action="TRANSFER",
+                    amount=amount,
+                    currency_code=data.currency_code,
+                    step_up_token=step_up_token,
+                    mfa_code=mfa_code,
+                    request_id=request_id,
+                    source_ip=source_ip,
+                )
 
         async def _post(session: AsyncSession, idem_record_id: UUID) -> TransactionResponse:
             nonlocal failed_ctx
@@ -659,13 +665,10 @@ class TransactionService:
                 memo=data.memo,
             )
 
-            if (
-                src.currency_code != data.currency_code.value
-                or dest.currency_code != data.currency_code.value
-            ):
+            if src.currency_code != data.currency_code.value:
                 raise AppError(
                     code=ErrorCode.CURRENCY_MISMATCH,
-                    message="Cross-currency transfers are not supported in Joddi Lite.",
+                    message="Transfer currency must match source account currency.",
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     details={
                         "source_currency": src.currency_code,
@@ -718,20 +721,62 @@ class TransactionService:
                     },
                 )
 
-            if src.ledger_balance < amount:
+            held = await AccountHoldService.compute_held_balance(
+                session, src.id, now=datetime.now(UTC)
+            )
+            available = src.ledger_balance - held
+            if available < amount:
                 raise AppError(
                     code=ErrorCode.INSUFFICIENT_FUNDS,
-                    message="Source account does not have sufficient balance for this transfer.",
+                    message=(
+                        "Source account does not have sufficient available balance "
+                        "for this transfer."
+                    ),
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     details={
                         "account_id": str(src.id),
-                        "available_balance": format_monetary_amount(
-                            src.ledger_balance, data.currency_code
-                        ),
+                        "available_balance": format_monetary_amount(available, data.currency_code),
+                        "held_balance": format_monetary_amount(held, data.currency_code),
                         "requested_amount": format_monetary_amount(amount, data.currency_code),
                         "currency_code": data.currency_code.value,
                     },
                 )
+
+            is_fx = src.currency_code != dest.currency_code
+            fx_quote: FxConversionQuote | None = None
+            dest_ccy = CurrencyCode(dest.currency_code)
+            if is_fx:
+                fx_quote = await FxService.compute_conversion(
+                    session,
+                    from_currency=data.currency_code,
+                    to_currency=dest_ccy,
+                    amount=amount,
+                )
+                if data.expected_rate is not None:
+                    try:
+                        expected_dec = Decimal(data.expected_rate.strip())
+                    except Exception as exc:
+                        raise AppError(
+                            code=ErrorCode.VALIDATION_ERROR,
+                            message="expected_rate must be a valid decimal.",
+                            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        ) from exc
+                    if expected_dec <= 0 or (
+                        abs(fx_quote.effective_rate - expected_dec) / expected_dec
+                        > Decimal("0.005")
+                    ):
+                        raise AppError(
+                            code=ErrorCode.FX_RATE_SLIPPAGE,
+                            message=(
+                                "Exchange rate changed beyond allowed slippage tolerance. "
+                                "Please refresh quote and confirm."
+                            ),
+                            status_code=status.HTTP_409_CONFLICT,
+                            details={
+                                "expected_rate": str(expected_dec),
+                                "current_rate": format(fx_quote.effective_rate.normalize(), "f"),
+                            },
+                        )
 
             now = datetime.now(UTC)
             txn = Transaction(
@@ -741,6 +786,10 @@ class TransactionService:
                 destination_account_id=dest.id,
                 amount=amount,
                 currency_code=data.currency_code.value,
+                destination_amount=fx_quote.destination_amount if fx_quote else None,
+                destination_currency_code=dest_ccy.value if fx_quote else None,
+                exchange_rate_applied=fx_quote.effective_rate if fx_quote else None,
+                exchange_rate_id=fx_quote.rate_id if fx_quote else None,
                 category=data.category.value,
                 initiated_by_user_id=user.id,
                 memo=data.memo,
@@ -749,14 +798,46 @@ class TransactionService:
             session.add(txn)
             await session.flush()
 
-            await LedgerPostingService.post_journal(
-                session,
-                transaction_id=txn.id,
-                description=(
-                    f"Transfer {mask_account_number(src.account_number)} -> "
-                    f"{mask_account_number(dest.account_number)}"
-                ),
-                lines=[
+            if fx_quote is not None:
+                gl_fx_src = await LedgerPostingService.get_gl_account(
+                    session, f"1100-{data.currency_code.value}"
+                )
+                gl_fx_dest = await LedgerPostingService.get_gl_account(
+                    session, f"1100-{dest_ccy.value}"
+                )
+                posting_lines = [
+                    PostingLine(
+                        side=LedgerSide.DEBIT,
+                        amount=amount,
+                        currency_code=data.currency_code,
+                        account_id=src.id,
+                    ),
+                    PostingLine(
+                        side=LedgerSide.CREDIT,
+                        amount=amount,
+                        currency_code=data.currency_code,
+                        gl_account_id=gl_fx_src.id,
+                    ),
+                    PostingLine(
+                        side=LedgerSide.DEBIT,
+                        amount=fx_quote.destination_amount,
+                        currency_code=dest_ccy,
+                        gl_account_id=gl_fx_dest.id,
+                    ),
+                    PostingLine(
+                        side=LedgerSide.CREDIT,
+                        amount=fx_quote.destination_amount,
+                        currency_code=dest_ccy,
+                        account_id=dest.id,
+                    ),
+                ]
+                journal_desc = (
+                    f"FX Transfer {mask_account_number(src.account_number)} "
+                    f"({data.currency_code.value}) -> "
+                    f"{mask_account_number(dest.account_number)} ({dest_ccy.value})"
+                )
+            else:
+                posting_lines = [
                     PostingLine(
                         side=LedgerSide.DEBIT,
                         amount=amount,
@@ -769,7 +850,17 @@ class TransactionService:
                         currency_code=data.currency_code,
                         account_id=dest.id,
                     ),
-                ],
+                ]
+                journal_desc = (
+                    f"Transfer {mask_account_number(src.account_number)} -> "
+                    f"{mask_account_number(dest.account_number)}"
+                )
+
+            await LedgerPostingService.post_journal(
+                session,
+                transaction_id=txn.id,
+                description=journal_desc,
+                lines=posting_lines,
                 locked_accounts=locked,
             )
 
@@ -781,6 +872,16 @@ class TransactionService:
                 response_body=resp.model_dump(mode="json"),
                 transaction_id=txn.id,
             )
+            audit_details: dict[str, Any] = {
+                "amount": resp.amount,
+                "currency_code": resp.currency_code.value,
+                "source_account_number": src.account_number,
+                "destination_account_number": dest.account_number,
+            }
+            if fx_quote is not None and resp.destination_amount is not None:
+                audit_details["destination_amount"] = resp.destination_amount
+                audit_details["destination_currency_code"] = dest_ccy.value
+                audit_details["exchange_rate_applied"] = resp.exchange_rate_applied
             await AuditService.log_event(
                 session,
                 actor_id=user.id,
@@ -791,12 +892,7 @@ class TransactionService:
                 result=AuditResult.SUCCESS,
                 request_id=request_id,
                 source_ip=source_ip,
-                details={
-                    "amount": resp.amount,
-                    "currency_code": resp.currency_code.value,
-                    "source_account_number": src.account_number,
-                    "destination_account_number": dest.account_number,
-                },
+                details=audit_details,
             )
             await session.commit()
             return resp
@@ -867,7 +963,12 @@ class TransactionService:
         if category is not None:
             conditions.append(Transaction.category == category.value)
         if currency_code is not None:
-            conditions.append(Transaction.currency_code == currency_code.value)
+            conditions.append(
+                or_(
+                    Transaction.currency_code == currency_code.value,
+                    Transaction.destination_currency_code == currency_code.value,
+                )
+            )
 
         start_utc, end_utc = vientiane_date_range_to_utc(from_date, to_date)
         if start_utc is not None:

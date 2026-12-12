@@ -489,3 +489,85 @@ async def test_admin_freeze_unfreeze_search_audit_viewer_and_rbac(
         assert len(items) == 1
         assert items[0]["details"]["account_number"].startswith("****")
         assert items[0]["details"]["reason"] == "Compliance investigation hold"
+
+
+async def test_fx_reversal_audit_currency_and_repeatable_read_reconciliation(
+    test_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with (
+        _make_user_client(
+            test_session_factory, role=UserRole.CUSTOMER, display_name="FX Rev Sender"
+        ) as (sender, _, csrf_s),
+        _make_user_client(
+            test_session_factory, role=UserRole.CUSTOMER, display_name="FX Rev Recip"
+        ) as (recip, _, csrf_r),
+        _make_user_client(
+            test_session_factory, role=UserRole.ADMIN, display_name="FX Rev Admin"
+        ) as (admin, admin_id, csrf_a),
+    ):
+        acc_usd = (
+            await sender.post(
+                "/api/v1/accounts", json={"currency_code": "USD"}, headers={CSRF_HEADER: csrf_s}
+            )
+        ).json()
+        acc_thb = (
+            await recip.post(
+                "/api/v1/accounts", json={"currency_code": "THB"}, headers={CSRF_HEADER: csrf_r}
+            )
+        ).json()
+
+        await sender.post(
+            "/api/v1/transactions/deposits",
+            json={
+                "destination_account_id": acc_usd["id"],
+                "amount": "200.00",
+                "currency_code": "USD",
+                "category": "SALARY",
+            },
+            headers=_idem_headers(csrf_s),
+        )
+        xfer = (
+            await sender.post(
+                "/api/v1/transactions/transfers",
+                json={
+                    "source_account_id": acc_usd["id"],
+                    "destination_account_number": acc_thb["account_number"],
+                    "amount": "100.00",
+                    "currency_code": "USD",
+                    "category": "TRANSFER",
+                },
+                headers=_idem_headers(csrf_s),
+            )
+        ).json()
+
+        rev = await admin.post(
+            f"/api/v1/admin/transactions/{xfer['id']}/reverse",
+            json={"reason": "FX compliance reversal test"},
+            headers=_idem_headers(csrf_a),
+        )
+        assert rev.status_code == 201
+        rev_txn = rev.json()["reversal_transaction"]
+        assert rev_txn["currency_code"] == "THB"
+
+        logs = (
+            await admin.get(
+                "/api/v1/admin/audit-logs",
+                params={"actor_id": admin_id, "action": "REVERSE_TXN"},
+            )
+        ).json()["items"]
+        assert any(
+            item["details"].get("reversal_transaction_id") == rev_txn["id"]
+            and item["details"].get("currency_code") == "THB"
+            for item in logs
+        )
+
+        recon = await admin.post(
+            "/api/v1/admin/reconciliations",
+            headers={CSRF_HEADER: csrf_a},
+        )
+        assert recon.status_code == 201
+        assert recon.json()["status"] == "PASSED"
+        assert recon.json()["discrepancies"] is None
+        assert recon.json()["checks_summary"]["I1_journal_balance"]["passed"] is True
+        assert recon.json()["checks_summary"]["I2_account_balance_consistency"]["passed"] is True
+        assert recon.json()["checks_summary"]["I3_system_conservation"]["passed"] is True

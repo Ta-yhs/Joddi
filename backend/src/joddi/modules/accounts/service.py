@@ -35,6 +35,7 @@ from joddi.modules.accounts.schemas import (
     AccountResponse,
 )
 from joddi.modules.audit.service import AuditService
+from joddi.modules.holds_fees.service import AccountHoldService
 from joddi.modules.identity.models import User
 from joddi.modules.ledger.service import LedgerPostingService
 from joddi.modules.transactions.models import Transaction
@@ -205,6 +206,9 @@ class AccountService:
             stmt = stmt.where(Account.currency_code == currency_filter.value)
 
         accounts = list((await session.execute(stmt)).scalars().all())
+        held_by_account = await AccountHoldService.compute_held_balances(
+            session, [acc.id for acc in accounts]
+        )
 
         totals_raw: dict[CurrencyCode, Decimal] = defaultdict(lambda: Decimal("0"))
         for acc in accounts:
@@ -215,7 +219,12 @@ class AccountService:
             ccy.value: format_monetary_amount(total, ccy) for ccy, total in totals_raw.items()
         }
         return AccountListResponse(
-            accounts=[AccountResponse.from_orm_account(acc) for acc in accounts],
+            accounts=[
+                AccountResponse.from_orm_account(
+                    acc, held_balance=held_by_account.get(acc.id, Decimal("0"))
+                )
+                for acc in accounts
+            ],
             totals_by_currency=totals_by_currency,
             simulated=True,
         )
@@ -280,8 +289,9 @@ class AccountService:
         limits = get_currency_limits(ccy)
         daily_used = await cls.compute_daily_outgoing_used(session, account.id)
         daily_remaining = max(Decimal("0"), limits.daily_outgoing_max - daily_used)
+        held = await AccountHoldService.compute_held_balance(session, account.id)
 
-        base = AccountResponse.from_orm_account(account)
+        base = AccountResponse.from_orm_account(account, held_balance=held)
         return AccountDetailResponse(
             **base.model_dump(),
             limits=AccountLimitsResponse(
@@ -337,14 +347,18 @@ class AccountService:
                 status_code=status.HTTP_409_CONFLICT,
             )
 
-        if account.ledger_balance != Decimal("0"):
+        held = await AccountHoldService.compute_held_balance(session, account.id)
+        if account.ledger_balance != Decimal("0") or held > Decimal("0"):
             ccy = CurrencyCode(account.currency_code)
             raise AppError(
                 code=ErrorCode.ACCOUNT_NON_ZERO_BALANCE,
-                message="Account must have a zero balance before it can be closed.",
+                message=(
+                    "Account must have zero balance and no active holds before it can be closed."
+                ),
                 status_code=status.HTTP_409_CONFLICT,
                 details={
                     "ledger_balance": format_monetary_amount(account.ledger_balance, ccy),
+                    "held_balance": format_monetary_amount(held, ccy),
                     "currency_code": ccy.value,
                 },
             )

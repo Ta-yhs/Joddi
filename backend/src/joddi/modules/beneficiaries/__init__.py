@@ -1,0 +1,1 @@
+"""Saved beneficiaries (favorites) module."""

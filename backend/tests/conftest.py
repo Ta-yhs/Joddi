@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import suppress
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -23,14 +24,32 @@ DEFAULT_TEST_MIGRATOR_DB_URL = (
 
 from joddi.core.config import get_settings  # noqa: E402
 from joddi.core.database import get_db_session, get_db_session_factory  # noqa: E402
+from joddi.core.email import clear_test_email_outbox  # noqa: E402
 from joddi.core.rate_limit import reset_fallback_rate_limiter  # noqa: E402
+from joddi.core.redis import close_redis_client, get_redis_client  # noqa: E402
 from joddi.main import create_app  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def _reset_rate_limiter() -> None:
-    """Keep in-process rate limiter clean between tests."""
+async def _reset_rate_limiter() -> AsyncIterator[None]:
+    """Keep in-process and Redis rate limiters and email outbox clean between tests."""
     reset_fallback_rate_limiter()
+    clear_test_email_outbox()
+    with suppress(Exception):
+        redis = get_redis_client()
+        keys = await redis.keys("rl:*")
+        if keys:
+            await redis.delete(*keys)
+    try:
+        yield
+    finally:
+        reset_fallback_rate_limiter()
+        with suppress(Exception):
+            redis = get_redis_client()
+            keys = await redis.keys("rl:*")
+            if keys:
+                await redis.delete(*keys)
+        await close_redis_client()
 
 
 @pytest.fixture

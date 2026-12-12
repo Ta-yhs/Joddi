@@ -1,4 +1,4 @@
-"""Four strictly read-only AI tools backed by authorized services & Decimal/Pandas math."""
+"""Four strictly read-only AI tools backed by authorized services & exact Decimal math."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import UUID
 
-import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -145,7 +144,14 @@ OPENAI_TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "to_date": {"type": "string", "format": "date"},
                     "type": {
                         "type": "string",
-                        "enum": ["DEPOSIT", "WITHDRAWAL", "TRANSFER", "REVERSAL"],
+                        "enum": [
+                            "DEPOSIT",
+                            "WITHDRAWAL",
+                            "TRANSFER",
+                            "REVERSAL",
+                            "FEE",
+                            "INTEREST",
+                        ],
                     },
                     "category": {
                         "type": "string",
@@ -479,7 +485,11 @@ class AIToolExecutor:
             Transaction.source_account_id.in_(source_ids),
             Transaction.status == TransactionStatus.COMPLETED.value,
             Transaction.type.in_(
-                (TransactionType.WITHDRAWAL.value, TransactionType.TRANSFER.value)
+                (
+                    TransactionType.WITHDRAWAL.value,
+                    TransactionType.TRANSFER.value,
+                    TransactionType.FEE.value,
+                )
             ),
         ]
         if start_utc is not None:
@@ -513,15 +523,24 @@ class AIToolExecutor:
                 "spending_by_currency": {},
             }
 
-        # Deterministic Pandas aggregation over exact Python Decimal objects (no floats)
-        df = pd.DataFrame(records)
+        # Deterministic Python Decimal aggregation (no floats)
+        grouped: dict[str, dict[str, list[Decimal]]] = defaultdict(lambda: defaultdict(list))
+        for rec in records:
+            grouped[str(rec["currency_code"])][str(rec["category"])].append(
+                Decimal(str(rec["amount"]))
+            )
+
         spending_by_currency: dict[str, Any] = {}
-        for ccy_str, ccy_group in df.groupby("currency_code", sort=True):
-            ccy = CurrencyCode(str(ccy_str))
-            ccy_total: Decimal = sum(ccy_group["amount"].tolist(), Decimal("0"))
+        for ccy_str in sorted(grouped):
+            ccy = CurrencyCode(ccy_str)
+            cat_map = grouped[ccy_str]
+            ccy_total: Decimal = sum(
+                (amt for amts in cat_map.values() for amt in amts), Decimal("0")
+            )
+            total_txn_count = sum(len(amts) for amts in cat_map.values())
             cat_entries: list[dict[str, Any]] = []
-            for cat_str, cat_group in ccy_group.groupby("category", sort=True):
-                cat_amounts: list[Decimal] = cat_group["amount"].tolist()
+            for cat_str in sorted(cat_map):
+                cat_amounts = cat_map[cat_str]
                 cat_sum: Decimal = sum(cat_amounts, Decimal("0"))
                 pct = (
                     ((cat_sum / ccy_total) * Decimal("100")).quantize(
@@ -532,7 +551,7 @@ class AIToolExecutor:
                 )
                 cat_entries.append(
                     {
-                        "category": str(cat_str),
+                        "category": cat_str,
                         "total_spent": format_monetary_amount(cat_sum, ccy),
                         "transaction_count": len(cat_amounts),
                         "share_percent": format(pct, ".2f"),
@@ -541,7 +560,7 @@ class AIToolExecutor:
             cat_entries.sort(key=lambda item: Decimal(item["total_spent"]), reverse=True)
             spending_by_currency[ccy.value] = {
                 "total_spent": format_monetary_amount(ccy_total, ccy),
-                "transaction_count": int(len(ccy_group)),
+                "transaction_count": total_txn_count,
                 "categories": cat_entries,
             }
 
@@ -575,6 +594,8 @@ class AIToolExecutor:
                     TransactionType.DEPOSIT.value,
                     TransactionType.WITHDRAWAL.value,
                     TransactionType.TRANSFER.value,
+                    TransactionType.FEE.value,
+                    TransactionType.INTEREST.value,
                 )
             ),
         ]
@@ -583,7 +604,12 @@ class AIToolExecutor:
         if end_utc is not None:
             conditions.append(Transaction.created_at < end_utc)
         if currency_code is not None:
-            conditions.append(Transaction.currency_code == currency_code.value)
+            conditions.append(
+                or_(
+                    Transaction.currency_code == currency_code.value,
+                    Transaction.destination_currency_code == currency_code.value,
+                )
+            )
 
         txns = list((await session.execute(select(Transaction).where(and_(*conditions)))).scalars())
         buckets: dict[CurrencyCode, dict[str, Decimal | int]] = defaultdict(
@@ -601,16 +627,30 @@ class AIToolExecutor:
             if txn.type == TransactionType.TRANSFER.value and src_own and dst_own:
                 continue
 
-            ccy = CurrencyCode(txn.currency_code)
-            bucket = buckets[ccy]
-            if txn.type == TransactionType.DEPOSIT.value or (
-                txn.type == TransactionType.TRANSFER.value and dst_own and not src_own
-            ):
+            if txn.type in (TransactionType.DEPOSIT.value, TransactionType.INTEREST.value):
+                ccy = CurrencyCode(txn.currency_code)
+                if currency_code is not None and ccy != currency_code:
+                    continue
+                bucket = buckets[ccy]
                 bucket["income"] = Decimal(bucket["income"]) + txn.amount
                 bucket["count"] = int(bucket["count"]) + 1
-            elif txn.type == TransactionType.WITHDRAWAL.value or (
+            elif txn.type == TransactionType.TRANSFER.value and dst_own and not src_own:
+                ccy = CurrencyCode(txn.destination_currency_code or txn.currency_code)
+                if currency_code is not None and ccy != currency_code:
+                    continue
+                credit_amt = (
+                    txn.destination_amount if txn.destination_amount is not None else txn.amount
+                )
+                bucket = buckets[ccy]
+                bucket["income"] = Decimal(bucket["income"]) + credit_amt
+                bucket["count"] = int(bucket["count"]) + 1
+            elif txn.type in (TransactionType.WITHDRAWAL.value, TransactionType.FEE.value) or (
                 txn.type == TransactionType.TRANSFER.value and src_own and not dst_own
             ):
+                ccy = CurrencyCode(txn.currency_code)
+                if currency_code is not None and ccy != currency_code:
+                    continue
+                bucket = buckets[ccy]
                 bucket["expenses"] = Decimal(bucket["expenses"]) + txn.amount
                 bucket["count"] = int(bucket["count"]) + 1
 

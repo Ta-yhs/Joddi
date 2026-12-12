@@ -6,7 +6,17 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Numeric, String, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,6 +32,10 @@ class Account(Base):
         CheckConstraint("currency_code IN ('LAK', 'USD', 'THB')", name="accounts_currency_valid"),
         CheckConstraint("status IN ('ACTIVE', 'FROZEN', 'CLOSED')", name="accounts_status_valid"),
         CheckConstraint("ledger_balance >= 0", name="accounts_ledger_balance_non_negative"),
+        CheckConstraint(
+            "annual_interest_rate_bps >= 0",
+            name="accounts_annual_interest_rate_bps_non_negative",
+        ),
         Index("ix_accounts_user_status", "user_id", "status"),
     )
 
@@ -44,6 +58,9 @@ class Account(Base):
     )
     ledger_balance: Mapped[Decimal] = mapped_column(
         Numeric(19, 4), nullable=False, default=Decimal("0.0000"), server_default=text("0.0000")
+    )
+    annual_interest_rate_bps: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=150, server_default=text("150")
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

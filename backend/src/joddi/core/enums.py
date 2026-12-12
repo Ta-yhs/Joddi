@@ -36,6 +36,9 @@ CURRENCY_MINOR_UNITS: dict[CurrencyCode, int] = {
 class GLAccountType(StrEnum):
     ASSET = "ASSET"
     LIABILITY = "LIABILITY"
+    EQUITY = "EQUITY"
+    REVENUE = "REVENUE"
+    EXPENSE = "EXPENSE"
 
 
 class LedgerSide(StrEnum):
@@ -54,6 +57,8 @@ class TransactionType(StrEnum):
     WITHDRAWAL = "WITHDRAWAL"
     TRANSFER = "TRANSFER"
     REVERSAL = "REVERSAL"
+    FEE = "FEE"
+    INTEREST = "INTEREST"
 
 
 class TransactionStatus(StrEnum):

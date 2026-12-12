@@ -264,44 +264,49 @@ class LedgerPostingService:
                     }
                 )
 
-        # I-3: Per currency, net debit balance of GL 1000 == SUM(accounts.ledger_balance)
+        # I-3: Per currency, net debit across all GL accounts == SUM(accounts.ledger_balance)
         i3_currencies: dict[str, dict[str, str]] = {}
         i3_passed = True
         for ccy in CurrencyCode:
-            gl_code = f"1000-{ccy.value}"
-            gl_net_row = (
-                await session.execute(
-                    select(
+            gl_net_expr = func.coalesce(
+                func.sum(
+                    case(
                         (
-                            func.coalesce(
-                                func.sum(
-                                    case(
-                                        (
-                                            LedgerEntry.side == LedgerSide.DEBIT.value,
-                                            LedgerEntry.amount,
-                                        )
-                                    )
-                                ),
-                                Decimal("0"),
-                            )
-                            - func.coalesce(
-                                func.sum(
-                                    case(
-                                        (
-                                            LedgerEntry.side == LedgerSide.CREDIT.value,
-                                            LedgerEntry.amount,
-                                        )
-                                    )
-                                ),
-                                Decimal("0"),
-                            )
-                        ).label("gl_net")
+                            LedgerEntry.side == LedgerSide.DEBIT.value,
+                            LedgerEntry.amount,
+                        )
                     )
-                    .join(GLAccount, LedgerEntry.gl_account_id == GLAccount.id)
-                    .where(GLAccount.code == gl_code)
+                ),
+                Decimal("0"),
+            ) - func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            LedgerEntry.side == LedgerSide.CREDIT.value,
+                            LedgerEntry.amount,
+                        )
+                    )
+                ),
+                Decimal("0"),
+            )
+            gl_total_row = (
+                await session.execute(
+                    select(gl_net_expr.label("gl_total_net")).where(
+                        LedgerEntry.gl_account_id.is_not(None),
+                        LedgerEntry.currency_code == ccy.value,
+                    )
                 )
             ).scalar_one()
-            gl_net: Decimal = gl_net_row or Decimal("0")
+            gl_total_net: Decimal = gl_total_row or Decimal("0")
+
+            gl_1000_row = (
+                await session.execute(
+                    select(gl_net_expr.label("gl_net"))
+                    .join(GLAccount, LedgerEntry.gl_account_id == GLAccount.id)
+                    .where(GLAccount.code == f"1000-{ccy.value}")
+                )
+            ).scalar_one()
+            gl_1000_net: Decimal = gl_1000_row or Decimal("0")
 
             cust_sum_row = (
                 await session.execute(
@@ -312,9 +317,10 @@ class LedgerPostingService:
             ).scalar_one()
             cust_sum: Decimal = cust_sum_row or Decimal("0")
 
-            delta = gl_net - cust_sum
+            delta = gl_total_net - cust_sum
             i3_currencies[ccy.value] = {
-                "gl_1000_net": str(gl_net),
+                "gl_1000_net": str(gl_1000_net),
+                "gl_total_net": str(gl_total_net),
                 "customer_sum": str(cust_sum),
                 "delta": str(delta),
             }
@@ -324,7 +330,8 @@ class LedgerPostingService:
                     {
                         "invariant": "I-3",
                         "currency_code": ccy.value,
-                        "gl_1000_net": str(gl_net),
+                        "gl_1000_net": str(gl_1000_net),
+                        "gl_total_net": str(gl_total_net),
                         "customer_sum": str(cust_sum),
                         "delta": str(delta),
                     }

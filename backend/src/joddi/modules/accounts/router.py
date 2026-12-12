@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from joddi.core.database import get_db_session
 from joddi.core.enums import AccountStatus, CurrencyCode
+from joddi.core.money import format_monetary_amount
 from joddi.core.rate_limit import rate_limit_dependency
 from joddi.modules.accounts.schemas import (
     AccountDetailResponse,
@@ -18,6 +19,8 @@ from joddi.modules.accounts.schemas import (
     CreateAccountRequest,
 )
 from joddi.modules.accounts.service import AccountService
+from joddi.modules.holds_fees.schemas import AccountHoldListResponse, AccountHoldResponse
+from joddi.modules.holds_fees.service import AccountHoldService
 from joddi.modules.identity.dependencies import (
     get_client_ip,
     get_request_id,
@@ -105,6 +108,34 @@ async def get_account_detail(
         account_id=account_id,
         request_id=get_request_id(request),
         source_ip=get_client_ip(request),
+    )
+
+
+@accounts_router.get(
+    "/{account_id}/holds",
+    status_code=status.HTTP_200_OK,
+    response_model=AccountHoldListResponse,
+    operation_id="listAccountHolds",
+)
+async def list_account_holds(
+    account_id: UUID,
+    request: Request,
+    current_user: User = Depends(require_customer),
+    session: AsyncSession = Depends(get_db_session),
+) -> AccountHoldListResponse:
+    account = await AccountService.get_owned_account_or_404(
+        session,
+        user=current_user,
+        account_id=account_id,
+        request_id=get_request_id(request),
+        source_ip=get_client_ip(request),
+    )
+    holds, held = await AccountHoldService.list_holds_for_account(session, account_id=account.id)
+    ccy = CurrencyCode(account.currency_code)
+    return AccountHoldListResponse(
+        items=[AccountHoldResponse.from_orm_hold(h) for h in holds],
+        held_balance=format_monetary_amount(held, ccy),
+        currency_code=ccy,
     )
 
 

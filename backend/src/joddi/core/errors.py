@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
@@ -13,6 +14,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+logger = logging.getLogger("joddi.errors")
 
 
 class ErrorCode(StrEnum):
@@ -40,6 +43,18 @@ class ErrorCode(StrEnum):
     MAX_ACCOUNTS_REACHED = "MAX_ACCOUNTS_REACHED"
     REVERSAL_NOT_ALLOWED = "REVERSAL_NOT_ALLOWED"
     RATE_LIMIT_EXCEEDED = "RATE_LIMIT_EXCEEDED"
+    MFA_STEP_UP_REQUIRED = "MFA_STEP_UP_REQUIRED"
+    MFA_ENROLLMENT_REQUIRED = "MFA_ENROLLMENT_REQUIRED"
+    MFA_INVALID_CODE = "MFA_INVALID_CODE"
+    MFA_ALREADY_ENABLED = "MFA_ALREADY_ENABLED"
+    MFA_NOT_ENABLED = "MFA_NOT_ENABLED"
+    INVALID_ACTION_TOKEN = "INVALID_ACTION_TOKEN"  # noqa: S105
+    EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED"
+    FX_RATE_UNAVAILABLE = "FX_RATE_UNAVAILABLE"
+    FX_RATE_SLIPPAGE = "FX_RATE_SLIPPAGE"
+    BENEFICIARY_ALREADY_EXISTS = "BENEFICIARY_ALREADY_EXISTS"
+    SCHEDULED_TRANSFER_INVALID_STATE = "SCHEDULED_TRANSFER_INVALID_STATE"
+    HOLD_INVALID_STATE = "HOLD_INVALID_STATE"
     INTERNAL_SERVER_ERROR = "INTERNAL_SERVER_ERROR"
     AI_PROVIDER_UNAVAILABLE = "AI_PROVIDER_UNAVAILABLE"
 
@@ -142,6 +157,12 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception(
+            "Unhandled exception during %s %s (request_id=%s)",
+            request.method,
+            request.url.path,
+            _get_request_id(request),
+        )
         return _build_error_response(
             request=request,
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

@@ -6,7 +6,8 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 COPY packages/shared/package.json ./packages/shared/package.json
 COPY frontend/package.json ./frontend/package.json
-RUN npm ci
+COPY mobile/package.json ./mobile/package.json
+RUN npm ci --workspace=@joddi/shared --workspace=joddi-frontend --include-workspace-root=false
 
 COPY contracts ./contracts
 COPY packages/shared ./packages/shared

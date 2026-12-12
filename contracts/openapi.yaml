@@ -1,1567 +1,3842 @@
 openapi: 3.1.0
 info:
   title: Joddi Lite API
+  description: Simulated digital banking platform with double-entry ledger core and
+    read-only multilingual AI finance assistant.
   version: 1.0.0
-  description: >
-    REST API contract for Joddi Lite — a simulated digital banking platform
-    with a double-entry ledger core, PostgreSQL-backed idempotency, and a
-    read-only multilingual AI finance assistant. All money is simulated.
-servers:
-  - url: http://localhost:8000
-    description: Local Development Server
-
-tags:
-  - name: System
-    description: Liveness and readiness probes
-  - name: Auth
-    description: Registration, login, rotating refresh tokens, and logout
-  - name: Users
-    description: Authenticated user profile management
-  - name: Accounts
-    description: Customer multi-currency account lifecycle and lookup
-  - name: Transactions
-    description: Simulated deposits, withdrawals, same-currency transfers, and history
-  - name: AI Assistant
-    description: Read-only English & Thai AI finance assistant conversations
-  - name: Admin
-    description: Mini Admin tooling for reversals, freezes, reconciliations, and audit logs
-
 paths:
   /health:
     get:
-      tags: [System]
+      tags:
+      - System
+      summary: Health Check
+      description: Process liveness probe.
       operationId: healthCheck
-      summary: Liveness probe
       responses:
-        "200":
-          description: Service is alive
+        '200':
+          description: Successful Response
           content:
             application/json:
               schema:
-                type: object
-                required: [status]
-                properties:
-                  status:
-                    type: string
-                    enum: [ok]
-
+                $ref: '#/components/schemas/HealthResponse'
   /ready:
     get:
-      tags: [System]
+      tags:
+      - System
+      summary: Readiness Check
+      description: Readiness probe verifying PostgreSQL connectivity (Redis is non-fatal).
       operationId: readinessCheck
-      summary: Readiness probe (checks PostgreSQL; Redis is non-fatal)
       responses:
-        "200":
-          description: Service is ready
+        '200':
+          description: Successful Response
           content:
             application/json:
               schema:
-                type: object
-                required: [status, database, redis]
-                properties:
-                  status:
-                    type: string
-                    enum: [ready, degraded]
-                  database:
-                    type: string
-                    enum: [up, down]
-                  redis:
-                    type: string
-                    enum: [up, down]
-        "503":
-          description: Database unavailable
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorEnvelope"
-
+                $ref: '#/components/schemas/ReadinessResponse'
   /api/v1/auth/register:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
+      summary: Register Customer
       operationId: registerCustomer
-      summary: Register a new customer account
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/RegisterRequest"
+              $ref: '#/components/schemas/RegisterRequest'
+        required: true
       responses:
-        "201":
-          description: Customer registered
+        '201':
+          description: Successful Response
           content:
             application/json:
               schema:
-                type: object
-                required: [user]
-                properties:
-                  user:
-                    $ref: "#/components/schemas/UserResponse"
-        "409":
-          $ref: "#/components/responses/ErrorResponse"
-        "422":
-          $ref: "#/components/responses/ErrorResponse"
-        "429":
-          $ref: "#/components/responses/ErrorResponse"
-
+                $ref: '#/components/schemas/RegisterResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/auth/login:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
+      summary: Login User
       operationId: loginUser
-      summary: Authenticate user (Web sets httpOnly cookies + CSRF; Mobile with X-Client-Type=mobile returns JSON token pair)
-      parameters:
-        - $ref: "#/components/parameters/ClientTypeHeader"
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/LoginRequest"
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
       responses:
-        "200":
-          description: Authenticated
+        '200':
+          description: Successful Response
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/LoginResponse"
-        "401":
-          $ref: "#/components/responses/ErrorResponse"
-        "403":
-          $ref: "#/components/responses/ErrorResponse"
-        "429":
-          $ref: "#/components/responses/ErrorResponse"
-
+                $ref: '#/components/schemas/LoginResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/auth/refresh:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
+      summary: Refresh Session
       operationId: refreshSession
-      summary: Rotate refresh token and issue new access token (Cookie+CSRF for Web; JSON body for Mobile)
-      parameters:
-        - $ref: "#/components/parameters/ClientTypeHeader"
-      security:
-        - csrfHeader: []
-        - {}
       requestBody:
-        required: false
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/RefreshRequest"
+              anyOf:
+              - $ref: '#/components/schemas/RefreshRequest'
+              - type: 'null'
+              title: Payload
       responses:
-        "200":
-          description: Token rotated
+        '200':
+          description: Successful Response
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RefreshResponse"
-        "401":
-          $ref: "#/components/responses/ErrorResponse"
-
+                $ref: '#/components/schemas/RefreshResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/auth/logout:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
+      summary: Logout User
       operationId: logoutUser
-      summary: Revoke active token family and clear cookies (if Web)
-      parameters:
-        - $ref: "#/components/parameters/ClientTypeHeader"
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
       requestBody:
-        required: false
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/LogoutRequest"
+              anyOf:
+              - $ref: '#/components/schemas/LogoutRequest'
+              - type: 'null'
+              title: Payload
       responses:
-        "204":
-          description: Logged out
-
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/auth/mfa/status:
+    get:
+      tags:
+      - Auth
+      summary: Get Mfa Status
+      operationId: getMfaStatus
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaStatusResponse'
+  /api/v1/auth/mfa/totp/setup:
+    post:
+      tags:
+      - Auth
+      summary: Setup Totp Mfa
+      operationId: setupTotpMfa
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaTotpSetupResponse'
+  /api/v1/auth/mfa/totp/verify-setup:
+    post:
+      tags:
+      - Auth
+      summary: Verify Totp Mfa Setup
+      operationId: verifyTotpMfaSetup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaTotpVerifyRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaTotpVerifyResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/auth/mfa/totp/disable:
+    post:
+      tags:
+      - Auth
+      summary: Disable Totp Mfa
+      operationId: disableTotpMfa
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaTotpDisableRequest'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/auth/mfa/step-up:
+    post:
+      tags:
+      - Auth
+      summary: Verify Mfa Step Up
+      operationId: verifyMfaStepUp
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaStepUpRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaStepUpResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/auth/verify-email:
+    post:
+      tags:
+      - Auth
+      summary: Verify Email
+      operationId: verifyEmail
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyEmailResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/auth/resend-verification:
+    post:
+      tags:
+      - Auth
+      summary: Resend Verification Email
+      operationId: resendVerificationEmail
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResendVerificationRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/auth/forgot-password:
+    post:
+      tags:
+      - Auth
+      summary: Forgot Password
+      operationId: forgotPassword
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/auth/reset-password:
+    post:
+      tags:
+      - Auth
+      summary: Reset Password
+      operationId: resetPassword
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/users/me:
     get:
-      tags: [Users]
+      tags:
+      - Users
+      summary: Get Current User Profile
       operationId: getCurrentUser
-      summary: Get current authenticated user profile
-      security:
-        - accessCookie: []
-        - bearerAuth: []
       responses:
-        "200":
-          description: Current user profile
+        '200':
+          description: Successful Response
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UserResponse"
-        "401":
-          $ref: "#/components/responses/ErrorResponse"
+                $ref: '#/components/schemas/UserResponse'
     patch:
-      tags: [Users]
+      tags:
+      - Users
+      summary: Update Current User Profile
       operationId: updateCurrentUser
-      summary: Update profile preferences (display_name, preferred_language, timezone)
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateUserRequest"
+              $ref: '#/components/schemas/UpdateUserRequest'
+        required: true
       responses:
-        "200":
-          description: Updated user profile
+        '200':
+          description: Successful Response
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UserResponse"
-        "422":
-          $ref: "#/components/responses/ErrorResponse"
-
+                $ref: '#/components/schemas/UserResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/accounts:
     post:
-      tags: [Accounts]
+      tags:
+      - Accounts
+      summary: Create Account
       operationId: createAccount
-      summary: Open a new customer account (max 5 open accounts)
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateAccountRequest"
+              $ref: '#/components/schemas/CreateAccountRequest'
       responses:
-        "201":
-          description: Account opened
+        '201':
+          description: Successful Response
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AccountResponse"
-        "422":
-          $ref: "#/components/responses/ErrorResponse"
+                $ref: '#/components/schemas/AccountResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
     get:
-      tags: [Accounts]
+      tags:
+      - Accounts
+      summary: List Accounts
       operationId: listAccounts
-      summary: List own accounts with per-currency totals
-      security:
-        - accessCookie: []
-        - bearerAuth: []
       parameters:
-        - name: status
-          in: query
-          schema:
-            $ref: "#/components/schemas/AccountStatus"
-        - name: currency_code
-          in: query
-          schema:
-            $ref: "#/components/schemas/CurrencyCode"
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/AccountStatus'
+          - type: 'null'
+          title: Status
+      - name: currency_code
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/CurrencyCode'
+          - type: 'null'
+          title: Currency Code
       responses:
-        "200":
-          description: Customer accounts list
+        '200':
+          description: Successful Response
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AccountListResponse"
-
+                $ref: '#/components/schemas/AccountListResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/accounts/lookup:
     get:
-      tags: [Accounts]
+      tags:
+      - Accounts
+      summary: Lookup Account Recipient
       operationId: lookupAccountRecipient
-      summary: Resolve masked recipient display name and currency by account number
-      security:
-        - accessCookie: []
-        - bearerAuth: []
       parameters:
-        - name: account_number
-          in: query
-          required: true
-          schema:
-            type: string
-            minLength: 6
-            maxLength: 32
-      responses:
-        "200":
-          description: Recipient info
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AccountLookupResponse"
-        "404":
-          $ref: "#/components/responses/ErrorResponse"
-        "429":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/accounts/{account_id}:
-    get:
-      tags: [Accounts]
-      operationId: getAccountDetail
-      summary: Get account details and daily outgoing limit usage
-      security:
-        - accessCookie: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/AccountIdPath"
-      responses:
-        "200":
-          description: Account details
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AccountDetailResponse"
-        "404":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/accounts/{account_id}/close:
-    post:
-      tags: [Accounts]
-      operationId: closeAccount
-      summary: Close an account with zero balance
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/AccountIdPath"
-      responses:
-        "200":
-          description: Account closed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AccountResponse"
-        "404":
-          $ref: "#/components/responses/ErrorResponse"
-        "409":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/transactions/deposits:
-    post:
-      tags: [Transactions]
-      operationId: createDeposit
-      summary: Execute a simulated deposit
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/IdempotencyKeyHeader"
-      requestBody:
+      - name: account_number
+        in: query
         required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/DepositRequest"
-      responses:
-        "201":
-          description: Deposit completed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TransactionResponse"
-        "409":
-          $ref: "#/components/responses/ErrorResponse"
-        "422":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/transactions/withdrawals:
-    post:
-      tags: [Transactions]
-      operationId: createWithdrawal
-      summary: Execute a simulated withdrawal
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/IdempotencyKeyHeader"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/WithdrawalRequest"
-      responses:
-        "201":
-          description: Withdrawal completed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TransactionResponse"
-        "409":
-          $ref: "#/components/responses/ErrorResponse"
-        "422":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/transactions/transfers:
-    post:
-      tags: [Transactions]
-      operationId: createTransfer
-      summary: Execute a same-currency transfer
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/IdempotencyKeyHeader"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/TransferRequest"
-      responses:
-        "201":
-          description: Transfer completed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TransactionResponse"
-        "409":
-          $ref: "#/components/responses/ErrorResponse"
-        "422":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/transactions:
-    get:
-      tags: [Transactions]
-      operationId: listTransactions
-      summary: List own transactions with filtering and cursor pagination
-      security:
-        - accessCookie: []
-        - bearerAuth: []
-      parameters:
-        - name: account_id
-          in: query
-          schema:
-            type: string
-            format: uuid
-        - name: type
-          in: query
-          schema:
-            $ref: "#/components/schemas/TransactionType"
-        - name: status
-          in: query
-          schema:
-            $ref: "#/components/schemas/TransactionStatus"
-        - name: category
-          in: query
-          schema:
-            $ref: "#/components/schemas/TransactionCategory"
-        - name: currency_code
-          in: query
-          schema:
-            $ref: "#/components/schemas/CurrencyCode"
-        - name: from_date
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: to_date
-          in: query
-          schema:
-            type: string
-            format: date
-        - $ref: "#/components/parameters/CursorQuery"
-        - $ref: "#/components/parameters/LimitQuery"
-      responses:
-        "200":
-          description: Paginated transaction list
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PaginatedTransactions"
-
-  /api/v1/transactions/{transaction_id}:
-    get:
-      tags: [Transactions]
-      operationId: getTransactionDetail
-      summary: Get complete transaction receipt and linked reversal details
-      security:
-        - accessCookie: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/TransactionIdPath"
-      responses:
-        "200":
-          description: Transaction detail
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TransactionDetailResponse"
-        "404":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/ai/conversations:
-    post:
-      tags: [AI Assistant]
-      operationId: createAiConversation
-      summary: Start a new AI finance assistant conversation
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateConversationRequest"
-      responses:
-        "201":
-          description: Conversation created
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ConversationSummary"
-    get:
-      tags: [AI Assistant]
-      operationId: listAiConversations
-      summary: List own non-expired AI conversations
-      security:
-        - accessCookie: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/CursorQuery"
-        - $ref: "#/components/parameters/LimitQuery"
-      responses:
-        "200":
-          description: Paginated conversations
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PaginatedConversations"
-
-  /api/v1/ai/conversations/{conversation_id}:
-    get:
-      tags: [AI Assistant]
-      operationId: getAiConversation
-      summary: Get conversation metadata and message history
-      security:
-        - accessCookie: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/ConversationIdPath"
-      responses:
-        "200":
-          description: Conversation with messages
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ConversationDetail"
-        "404":
-          $ref: "#/components/responses/ErrorResponse"
-    delete:
-      tags: [AI Assistant]
-      operationId: deleteAiConversation
-      summary: Delete a conversation and its messages
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/ConversationIdPath"
-      responses:
-        "204":
-          description: Conversation deleted
-        "404":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/ai/conversations/{conversation_id}/messages:
-    post:
-      tags: [AI Assistant]
-      operationId: sendAiMessage
-      summary: Send a message to the read-only AI assistant (supports SSE streaming or JSON)
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/ConversationIdPath"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SendAiMessageRequest"
-      responses:
-        "200":
-          description: Validated AI response (JSON or SSE stream)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AiTurnResponse"
-            text/event-stream:
-              schema:
-                type: string
-        "404":
-          $ref: "#/components/responses/ErrorResponse"
-        "429":
-          $ref: "#/components/responses/ErrorResponse"
-        "503":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/admin/transactions:
-    get:
-      tags: [Admin]
-      operationId: adminListTransactions
-      summary: Search platform transactions (ADMIN only)
-      security:
-        - accessCookie: []
-        - bearerAuth: []
-      parameters:
-        - name: transaction_id
-          in: query
-          schema:
-            type: string
-            format: uuid
-        - name: account_id
-          in: query
-          schema:
-            type: string
-            format: uuid
-        - name: user_id
-          in: query
-          schema:
-            type: string
-            format: uuid
-        - name: type
-          in: query
-          schema:
-            $ref: "#/components/schemas/TransactionType"
-        - name: status
-          in: query
-          schema:
-            $ref: "#/components/schemas/TransactionStatus"
-        - name: from_date
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: to_date
-          in: query
-          schema:
-            type: string
-            format: date
-        - $ref: "#/components/parameters/CursorQuery"
-        - $ref: "#/components/parameters/LimitQuery"
-      responses:
-        "200":
-          description: Paginated transactions
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PaginatedTransactions"
-        "403":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/admin/transactions/{transaction_id}/reverse:
-    post:
-      tags: [Admin]
-      operationId: adminReverseTransaction
-      summary: Post a compensating reversal journal for a COMPLETED transaction (ADMIN only)
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/TransactionIdPath"
-        - $ref: "#/components/parameters/IdempotencyKeyHeader"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AdminReasonRequest"
-      responses:
-        "201":
-          description: Reversal posted
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ReversalResponse"
-        "403":
-          $ref: "#/components/responses/ErrorResponse"
-        "404":
-          $ref: "#/components/responses/ErrorResponse"
-        "409":
-          $ref: "#/components/responses/ErrorResponse"
-        "422":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/admin/accounts/{account_id}/freeze:
-    post:
-      tags: [Admin]
-      operationId: adminFreezeAccount
-      summary: Freeze an ACTIVE customer account (ADMIN only)
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/AccountIdPath"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AdminReasonRequest"
-      responses:
-        "200":
-          description: Account frozen
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AccountResponse"
-        "403":
-          $ref: "#/components/responses/ErrorResponse"
-        "409":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/admin/accounts/{account_id}/unfreeze:
-    post:
-      tags: [Admin]
-      operationId: adminUnfreezeAccount
-      summary: Unfreeze a FROZEN customer account (ADMIN only)
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/AccountIdPath"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AdminReasonRequest"
-      responses:
-        "200":
-          description: Account unfrozen
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AccountResponse"
-        "403":
-          $ref: "#/components/responses/ErrorResponse"
-        "409":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/admin/reconciliations:
-    post:
-      tags: [Admin]
-      operationId: adminTriggerReconciliation
-      summary: Run on-demand ledger reconciliation checking invariants I-1 to I-3 (ADMIN only)
-      security:
-        - accessCookie: []
-          csrfHeader: []
-        - bearerAuth: []
-      responses:
-        "201":
-          description: Reconciliation completed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ReconciliationRunResponse"
-        "403":
-          $ref: "#/components/responses/ErrorResponse"
-    get:
-      tags: [Admin]
-      operationId: adminListReconciliations
-      summary: List reconciliation runs (ADMIN only)
-      security:
-        - accessCookie: []
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/CursorQuery"
-        - $ref: "#/components/parameters/LimitQuery"
-      responses:
-        "200":
-          description: Paginated reconciliation runs
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PaginatedReconciliations"
-        "403":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/admin/reconciliations/{run_id}:
-    get:
-      tags: [Admin]
-      operationId: adminGetReconciliation
-      summary: Get detailed reconciliation report (ADMIN only)
-      security:
-        - accessCookie: []
-        - bearerAuth: []
-      parameters:
-        - name: run_id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: Reconciliation report
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ReconciliationRunResponse"
-        "403":
-          $ref: "#/components/responses/ErrorResponse"
-        "404":
-          $ref: "#/components/responses/ErrorResponse"
-
-  /api/v1/admin/audit-logs:
-    get:
-      tags: [Admin]
-      operationId: adminListAuditLogs
-      summary: Browse append-only audit logs (ADMIN only)
-      security:
-        - accessCookie: []
-        - bearerAuth: []
-      parameters:
-        - name: actor_id
-          in: query
-          schema:
-            type: string
-            format: uuid
-        - name: action
-          in: query
-          schema:
-            type: string
-        - name: target_type
-          in: query
-          schema:
-            type: string
-        - name: result
-          in: query
-          schema:
-            $ref: "#/components/schemas/AuditResult"
-        - name: request_id
-          in: query
-          schema:
-            type: string
-            format: uuid
-        - name: from_date
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: to_date
-          in: query
-          schema:
-            type: string
-            format: date
-        - $ref: "#/components/parameters/CursorQuery"
-        - $ref: "#/components/parameters/LimitQuery"
-      responses:
-        "200":
-          description: Paginated audit logs
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PaginatedAuditLogs"
-        "403":
-          $ref: "#/components/responses/ErrorResponse"
-
-components:
-  securitySchemes:
-    accessCookie:
-      type: apiKey
-      in: cookie
-      name: joddi_access_token
-    csrfHeader:
-      type: apiKey
-      in: header
-      name: X-CSRF-Token
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-
-  parameters:
-    ClientTypeHeader:
-      name: X-Client-Type
-      in: header
-      required: false
-      description: Client authentication mode ('web' uses httpOnly cookies + CSRF; 'mobile' returns JSON Bearer/refresh tokens)
-      schema:
-        $ref: "#/components/schemas/ClientType"
-    IdempotencyKeyHeader:
-      name: Idempotency-Key
-      in: header
-      required: true
-      description: Client-generated UUID v4 unique per confirmed money-moving action
-      schema:
-        type: string
-        format: uuid
-    AccountIdPath:
-      name: account_id
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    TransactionIdPath:
-      name: transaction_id
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    ConversationIdPath:
-      name: conversation_id
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    CursorQuery:
-      name: cursor
-      in: query
-      schema:
-        type: string
-    LimitQuery:
-      name: limit
-      in: query
-      schema:
-        type: integer
-        minimum: 1
-        maximum: 100
-        default: 20
-
-  responses:
-    ErrorResponse:
-      description: Structured API error response
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorEnvelope"
-
-  schemas:
-    ClientType:
-      type: string
-      enum: [web, mobile]
-      default: web
-    UserRole:
-      type: string
-      enum: [CUSTOMER, ADMIN]
-    UserStatus:
-      type: string
-      enum: [ACTIVE, SUSPENDED]
-    LanguageCode:
-      type: string
-      enum: [en, th]
-    CurrencyCode:
-      type: string
-      enum: [LAK, USD, THB]
-    AccountStatus:
-      type: string
-      enum: [ACTIVE, FROZEN, CLOSED]
-    TransactionType:
-      type: string
-      enum: [DEPOSIT, WITHDRAWAL, TRANSFER, REVERSAL]
-    TransactionStatus:
-      type: string
-      enum: [PENDING, PROCESSING, COMPLETED, FAILED, REVERSED]
-    TransactionCategory:
-      type: string
-      enum: [FOOD, TRANSPORT, SHOPPING, BILLS, SALARY, TRANSFER, OTHER]
-    AiMessageRole:
-      type: string
-      enum: [USER, ASSISTANT]
-    ReconciliationRunType:
-      type: string
-      enum: [NIGHTLY, ON_DEMAND]
-    ReconciliationStatus:
-      type: string
-      enum: [PASSED, DISCREPANCY, FAILED]
-    AuditResult:
-      type: string
-      enum: [SUCCESS, FAILURE, DENIED]
-    DecimalAmount:
-      type: string
-      pattern: "^[0-9]+(\\.[0-9]{1,4})?$"
-      description: Positive decimal string matching currency minor-unit precision
-
-    PaginationMeta:
-      type: object
-      required: [limit, next_cursor, has_more]
-      properties:
-        limit:
-          type: integer
-        next_cursor:
-          type: [string, "null"]
-        has_more:
-          type: boolean
-
-    ErrorEnvelope:
-      type: object
-      required: [error, request_id, timestamp]
-      properties:
-        error:
-          type: object
-          required: [code, message]
-          properties:
-            code:
-              type: string
-            message:
-              type: string
-            details:
-              type: [object, "null"]
-              additionalProperties: true
-        request_id:
-          type: string
-          format: uuid
-        timestamp:
-          type: string
-          format: date-time
-
-    RegisterRequest:
-      type: object
-      required: [email, password, display_name]
-      properties:
-        email:
-          type: string
-          format: email
-          maxLength: 255
-        password:
-          type: string
-          minLength: 12
-          maxLength: 128
-        display_name:
-          type: string
-          minLength: 1
-          maxLength: 100
-        preferred_language:
-          $ref: "#/components/schemas/LanguageCode"
-        timezone:
-          type: string
-          default: Asia/Vientiane
-
-    LoginRequest:
-      type: object
-      required: [email, password]
-      properties:
-        email:
-          type: string
-          format: email
-        password:
-          type: string
-
-    UserResponse:
-      type: object
-      required: [id, email, display_name, role, preferred_language, timezone, status, created_at]
-      properties:
-        id:
-          type: string
-          format: uuid
-        email:
-          type: string
-          format: email
-        display_name:
-          type: string
-        role:
-          $ref: "#/components/schemas/UserRole"
-        preferred_language:
-          $ref: "#/components/schemas/LanguageCode"
-        timezone:
-          type: string
-        status:
-          $ref: "#/components/schemas/UserStatus"
-        created_at:
-          type: string
-          format: date-time
-
-    MobileTokenPair:
-      type: object
-      required: [access_token, refresh_token, token_type, expires_in]
-      properties:
-        access_token:
-          type: string
-          description: Signed JWT access token (15-minute lifetime)
-        refresh_token:
-          type: string
-          description: Opaque rotating refresh token (7-day lifetime)
-        token_type:
-          type: string
-          enum: [bearer]
-        expires_in:
-          type: integer
-          example: 900
-
-    LoginResponse:
-      type: object
-      required: [user, access_token_expires_in]
-      properties:
-        user:
-          $ref: "#/components/schemas/UserResponse"
-        access_token_expires_in:
-          type: integer
-          example: 900
-        tokens:
-          $ref: "#/components/schemas/MobileTokenPair"
-          description: Returned exclusively when X-Client-Type is set to mobile
-
-    RefreshRequest:
-      type: object
-      properties:
-        refresh_token:
-          type: string
-          minLength: 1
-          description: Required when X-Client-Type is mobile; omitted by web cookie clients
-
-    RefreshResponse:
-      type: object
-      required: [access_token_expires_in]
-      properties:
-        access_token_expires_in:
-          type: integer
-          example: 900
-        tokens:
-          $ref: "#/components/schemas/MobileTokenPair"
-          description: Returned exclusively when X-Client-Type is set to mobile
-
-    LogoutRequest:
-      type: object
-      properties:
-        refresh_token:
-          type: string
-          minLength: 1
-          description: Optional mobile refresh token to ensure immediate token-family revocation
-
-    UpdateUserRequest:
-      type: object
-      properties:
-        display_name:
-          type: string
-          minLength: 1
-          maxLength: 100
-        preferred_language:
-          $ref: "#/components/schemas/LanguageCode"
-        timezone:
-          type: string
-
-    CreateAccountRequest:
-      type: object
-      required: [currency_code]
-      properties:
-        currency_code:
-          $ref: "#/components/schemas/CurrencyCode"
-
-    AccountResponse:
-      type: object
-      required: [id, account_number, currency_code, status, ledger_balance, simulated, created_at]
-      properties:
-        id:
-          type: string
-          format: uuid
-        account_number:
-          type: string
-        currency_code:
-          $ref: "#/components/schemas/CurrencyCode"
-        status:
-          $ref: "#/components/schemas/AccountStatus"
-        ledger_balance:
-          $ref: "#/components/schemas/DecimalAmount"
-        simulated:
-          type: boolean
-          const: true
-        created_at:
-          type: string
-          format: date-time
-        closed_at:
-          type: [string, "null"]
-          format: date-time
-
-    AccountListResponse:
-      type: object
-      required: [accounts, totals_by_currency, simulated]
-      properties:
-        accounts:
-          type: array
-          items:
-            $ref: "#/components/schemas/AccountResponse"
-        totals_by_currency:
-          type: object
-          additionalProperties:
-            $ref: "#/components/schemas/DecimalAmount"
-        simulated:
-          type: boolean
-          const: true
-
-    AccountDetailResponse:
-      allOf:
-        - $ref: "#/components/schemas/AccountResponse"
-        - type: object
-          required: [limits]
-          properties:
-            limits:
-              type: object
-              required:
-                - per_transaction_max
-                - daily_outgoing_max
-                - daily_outgoing_used
-                - daily_outgoing_remaining
-                - simulated_deposit_max
-              properties:
-                per_transaction_max:
-                  $ref: "#/components/schemas/DecimalAmount"
-                daily_outgoing_max:
-                  $ref: "#/components/schemas/DecimalAmount"
-                daily_outgoing_used:
-                  $ref: "#/components/schemas/DecimalAmount"
-                daily_outgoing_remaining:
-                  $ref: "#/components/schemas/DecimalAmount"
-                simulated_deposit_max:
-                  $ref: "#/components/schemas/DecimalAmount"
-
-    AccountLookupResponse:
-      type: object
-      required: [account_number, currency_code, recipient_display_name, can_receive]
-      properties:
-        account_number:
-          type: string
-        currency_code:
-          $ref: "#/components/schemas/CurrencyCode"
-        recipient_display_name:
-          type: string
-        can_receive:
-          type: boolean
-
-    DepositRequest:
-      type: object
-      required: [destination_account_id, amount, currency_code, category]
-      properties:
-        destination_account_id:
-          type: string
-          format: uuid
-        amount:
-          $ref: "#/components/schemas/DecimalAmount"
-        currency_code:
-          $ref: "#/components/schemas/CurrencyCode"
-        category:
-          $ref: "#/components/schemas/TransactionCategory"
-        memo:
-          type: [string, "null"]
-          maxLength: 255
-
-    WithdrawalRequest:
-      type: object
-      required: [source_account_id, amount, currency_code, category]
-      properties:
-        source_account_id:
-          type: string
-          format: uuid
-        amount:
-          $ref: "#/components/schemas/DecimalAmount"
-        currency_code:
-          $ref: "#/components/schemas/CurrencyCode"
-        category:
-          $ref: "#/components/schemas/TransactionCategory"
-        memo:
-          type: [string, "null"]
-          maxLength: 255
-
-    TransferRequest:
-      type: object
-      required: [source_account_id, destination_account_number, amount, currency_code, category]
-      properties:
-        source_account_id:
-          type: string
-          format: uuid
-        destination_account_number:
+        schema:
           type: string
           minLength: 6
           maxLength: 32
-        amount:
-          $ref: "#/components/schemas/DecimalAmount"
-        currency_code:
-          $ref: "#/components/schemas/CurrencyCode"
-        category:
-          $ref: "#/components/schemas/TransactionCategory"
-        memo:
-          type: [string, "null"]
-          maxLength: 255
-
-    TransactionResponse:
-      type: object
-      required: [id, type, status, amount, currency_code, category, simulated, created_at]
+          title: Account Number
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountLookupResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/accounts/{account_id}:
+    get:
+      tags:
+      - Accounts
+      summary: Get Account Detail
+      operationId: getAccountDetail
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Account Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDetailResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/accounts/{account_id}/holds:
+    get:
+      tags:
+      - Accounts
+      summary: List Account Holds
+      operationId: listAccountHolds
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Account Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountHoldListResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/accounts/{account_id}/close:
+    post:
+      tags:
+      - Accounts
+      summary: Close Account
+      operationId: closeAccount
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Account Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/transactions/deposits:
+    post:
+      tags:
+      - Transactions
+      summary: Create Deposit
+      operationId: createDeposit
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DepositRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/transactions/withdrawals:
+    post:
+      tags:
+      - Transactions
+      summary: Create Withdrawal
+      operationId: createWithdrawal
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - name: X-Step-Up-Token
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Step-Up-Token
+      - name: X-MFA-Code
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Mfa-Code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawalRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/transactions/transfers:
+    post:
+      tags:
+      - Transactions
+      summary: Create Transfer
+      operationId: createTransfer
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - name: X-Step-Up-Token
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Step-Up-Token
+      - name: X-MFA-Code
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Mfa-Code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/transactions:
+    get:
+      tags:
+      - Transactions
+      summary: List Transactions
+      operationId: listTransactions
+      parameters:
+      - name: account_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Account Id
+      - name: type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/TransactionType'
+          - type: 'null'
+          title: Type
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/TransactionStatus'
+          - type: 'null'
+          title: Status
+      - name: category
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/TransactionCategory'
+          - type: 'null'
+          title: Category
+      - name: currency_code
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/CurrencyCode'
+          - type: 'null'
+          title: Currency Code
+      - name: from_date
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: From Date
+      - name: to_date
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: To Date
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTransactions'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/transactions/{transaction_id}:
+    get:
+      tags:
+      - Transactions
+      summary: Get Transaction Detail
+      operationId: getTransactionDetail
+      parameters:
+      - name: transaction_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Transaction Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionDetailResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/fx/rates:
+    get:
+      tags:
+      - FX
+      summary: List Exchange Rates
+      operationId: listExchangeRates
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExchangeRateListResponse'
+  /api/v1/fx/quote:
+    get:
+      tags:
+      - FX
+      summary: Get Fx Quote
+      operationId: getFxQuote
+      parameters:
+      - name: from_currency
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/CurrencyCode'
+      - name: to_currency
+        in: query
+        required: true
+        schema:
+          $ref: '#/components/schemas/CurrencyCode'
+      - name: amount
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 32
+          title: Amount
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FxQuoteResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/beneficiaries:
+    get:
+      tags:
+      - Beneficiaries
+      summary: List Beneficiaries
+      operationId: listBeneficiaries
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BeneficiaryListResponse'
+    post:
+      tags:
+      - Beneficiaries
+      summary: Create Beneficiary
+      operationId: createBeneficiary
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBeneficiaryRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BeneficiaryResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/beneficiaries/{beneficiary_id}:
+    patch:
+      tags:
+      - Beneficiaries
+      summary: Update Beneficiary
+      operationId: updateBeneficiary
+      parameters:
+      - name: beneficiary_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Beneficiary Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBeneficiaryRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BeneficiaryResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - Beneficiaries
+      summary: Delete Beneficiary
+      operationId: deleteBeneficiary
+      parameters:
+      - name: beneficiary_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Beneficiary Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/scheduled-transfers:
+    get:
+      tags:
+      - Scheduled Transfers
+      summary: List Scheduled Transfers
+      operationId: listScheduledTransfers
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduledTransferListResponse'
+    post:
+      tags:
+      - Scheduled Transfers
+      summary: Create Scheduled Transfer
+      operationId: createScheduledTransfer
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - name: X-Step-Up-Token
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Step-Up-Token
+      - name: X-MFA-Code
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Mfa-Code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateScheduledTransferRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduledTransferResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/scheduled-transfers/{schedule_id}:
+    patch:
+      tags:
+      - Scheduled Transfers
+      summary: Update Scheduled Transfer
+      operationId: updateScheduledTransfer
+      parameters:
+      - name: schedule_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Schedule Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateScheduledTransferRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduledTransferResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/ai/conversations:
+    post:
+      tags:
+      - AI Assistant
+      summary: Create Ai Conversation
+      operationId: createAiConversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateConversationRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationSummary'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    get:
+      tags:
+      - AI Assistant
+      summary: List Ai Conversations
+      operationId: listAiConversations
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedConversations'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/ai/conversations/{conversation_id}:
+    get:
+      tags:
+      - AI Assistant
+      summary: Get Ai Conversation
+      operationId: getAiConversation
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationDetail'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      tags:
+      - AI Assistant
+      summary: Delete Ai Conversation
+      operationId: deleteAiConversation
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/ai/conversations/{conversation_id}/messages:
+    post:
+      tags:
+      - AI Assistant
+      summary: Send Ai Message
+      operationId: sendAiMessage
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendAiMessageRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiTurnResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/transactions:
+    get:
+      tags:
+      - Admin
+      summary: Admin List Transactions
+      operationId: adminListTransactions
+      parameters:
+      - name: transaction_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Transaction Id
+      - name: account_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Account Id
+      - name: user_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: User Id
+      - name: type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/TransactionType'
+          - type: 'null'
+          title: Type
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/TransactionStatus'
+          - type: 'null'
+          title: Status
+      - name: from_date
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: From Date
+      - name: to_date
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: To Date
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTransactions'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/transactions/{transaction_id}/reverse:
+    post:
+      tags:
+      - Admin
+      summary: Admin Reverse Transaction
+      operationId: adminReverseTransaction
+      parameters:
+      - name: transaction_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Transaction Id
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReasonRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReversalResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/accounts/{account_id}/freeze:
+    post:
+      tags:
+      - Admin
+      summary: Admin Freeze Account
+      operationId: adminFreezeAccount
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Account Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReasonRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/accounts/{account_id}/unfreeze:
+    post:
+      tags:
+      - Admin
+      summary: Admin Unfreeze Account
+      operationId: adminUnfreezeAccount
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Account Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReasonRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/reconciliations:
+    post:
+      tags:
+      - Admin
+      summary: Admin Trigger Reconciliation
+      operationId: adminTriggerReconciliation
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationRunResponse'
+    get:
+      tags:
+      - Admin
+      summary: Admin List Reconciliations
+      operationId: adminListReconciliations
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedReconciliations'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/reconciliations/{run_id}:
+    get:
+      tags:
+      - Admin
+      summary: Admin Get Reconciliation
+      operationId: adminGetReconciliation
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Run Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationRunResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/audit-logs:
+    get:
+      tags:
+      - Admin
+      summary: Admin List Audit Logs
+      operationId: adminListAuditLogs
+      parameters:
+      - name: actor_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Actor Id
+      - name: action
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Action
+      - name: target_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Target Type
+      - name: result
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - $ref: '#/components/schemas/AuditResult'
+          - type: 'null'
+          title: Result
+      - name: request_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Request Id
+      - name: from_date
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: From Date
+      - name: to_date
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: To Date
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAuditLogs'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/exchange-rates:
+    put:
+      tags:
+      - Admin
+      summary: Admin Update Exchange Rate
+      operationId: adminUpdateExchangeRate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateExchangeRateRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExchangeRateResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/scheduled-transfers/process-due:
+    post:
+      tags:
+      - Admin
+      summary: Admin Process Due Scheduled Transfers
+      operationId: adminProcessDueScheduledTransfers
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessDueScheduledResponse'
+  /api/v1/admin/accounts:
+    get:
+      tags:
+      - Admin
+      summary: Admin List Accounts
+      operationId: adminListAccounts
+      parameters:
+      - name: account_number
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Account Number
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountListResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/accounts/{account_id}/holds:
+    get:
+      tags:
+      - Admin
+      summary: Admin List Account Holds
+      operationId: adminListAccountHolds
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Account Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountHoldListResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - Admin
+      summary: Admin Place Account Hold
+      operationId: adminPlaceAccountHold
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Account Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceHoldRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountHoldResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/holds/{hold_id}/release:
+    post:
+      tags:
+      - Admin
+      summary: Admin Release Account Hold
+      operationId: adminReleaseAccountHold
+      parameters:
+      - name: hold_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Hold Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReasonRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountHoldResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/holds/{hold_id}/capture:
+    post:
+      tags:
+      - Admin
+      summary: Admin Capture Account Hold
+      operationId: adminCaptureAccountHold
+      parameters:
+      - name: hold_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Hold Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminReasonRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountHoldResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/accounts/{account_id}/fees:
+    post:
+      tags:
+      - Admin
+      summary: Admin Charge Account Fee
+      operationId: adminChargeAccountFee
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Account Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChargeFeeRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/admin/interest/run:
+    post:
+      tags:
+      - Admin
+      summary: Admin Run Interest
+      operationId: adminRunInterest
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InterestRunRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InterestRunResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    AIMessageRole:
+      type: string
+      enum:
+      - USER
+      - ASSISTANT
+      title: AIMessageRole
+    AccountDetailResponse:
       properties:
         id:
           type: string
           format: uuid
-        type:
-          $ref: "#/components/schemas/TransactionType"
-        status:
-          $ref: "#/components/schemas/TransactionStatus"
-        source_account_id:
-          type: [string, "null"]
-          format: uuid
-        destination_account_id:
-          type: [string, "null"]
-          format: uuid
-        amount:
-          $ref: "#/components/schemas/DecimalAmount"
+          title: Id
+        account_number:
+          type: string
+          title: Account Number
         currency_code:
-          $ref: "#/components/schemas/CurrencyCode"
-        category:
-          $ref: "#/components/schemas/TransactionCategory"
-        memo:
-          type: [string, "null"]
-        reversed_transaction_id:
-          type: [string, "null"]
-          format: uuid
-        failure_reason:
-          type: [string, "null"]
-        reversal_reason:
-          type: [string, "null"]
+          $ref: '#/components/schemas/CurrencyCode'
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        ledger_balance:
+          type: string
+          title: Ledger Balance
+        held_balance:
+          type: string
+          title: Held Balance
+        available_balance:
+          type: string
+          title: Available Balance
+        annual_interest_rate_bps:
+          type: integer
+          title: Annual Interest Rate Bps
+          default: 150
         simulated:
           type: boolean
           const: true
+          title: Simulated
+          default: true
         created_at:
           type: string
           format: date-time
-        completed_at:
-          type: [string, "null"]
-          format: date-time
-
-    TransactionDetailResponse:
-      allOf:
-        - $ref: "#/components/schemas/TransactionResponse"
-        - type: object
-          properties:
-            source_account_number_masked:
-              type: [string, "null"]
-            destination_account_number_masked:
-              type: [string, "null"]
-            reversal_transaction_id:
-              type: [string, "null"]
-              format: uuid
-            journal_entry:
-              type: [object, "null"]
-              properties:
-                id:
-                  type: string
-                  format: uuid
-                posted_at:
-                  type: string
-                  format: date-time
-
-    PaginatedTransactions:
+          title: Created At
+        closed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Closed At
+        limits:
+          $ref: '#/components/schemas/AccountLimitsResponse'
       type: object
-      required: [items, pagination]
+      required:
+      - id
+      - account_number
+      - currency_code
+      - status
+      - ledger_balance
+      - held_balance
+      - available_balance
+      - created_at
+      - limits
+      title: AccountDetailResponse
+    AccountHoldListResponse:
       properties:
         items:
-          type: array
           items:
-            $ref: "#/components/schemas/TransactionResponse"
-        pagination:
-          $ref: "#/components/schemas/PaginationMeta"
-
-    CreateConversationRequest:
-      type: object
-      properties:
-        title:
+            $ref: '#/components/schemas/AccountHoldResponse'
+          type: array
+          title: Items
+        held_balance:
           type: string
-          maxLength: 120
-        language:
-          $ref: "#/components/schemas/LanguageCode"
-
-    ConversationSummary:
+          title: Held Balance
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
       type: object
-      required: [id, title, language, created_at, updated_at, expires_at]
+      required:
+      - items
+      - held_balance
+      - currency_code
+      title: AccountHoldListResponse
+    AccountHoldResponse:
       properties:
         id:
           type: string
           format: uuid
-        title:
+          title: Id
+        account_id:
           type: string
-        language:
-          $ref: "#/components/schemas/LanguageCode"
+          format: uuid
+          title: Account Id
+        amount:
+          type: string
+          title: Amount
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+        reason:
+          type: string
+          title: Reason
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - RELEASED
+          - CAPTURED
+          - EXPIRED
+          title: Status
+        expires_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expires At
+        released_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Released At
+        captured_transaction_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Captured Transaction Id
         created_at:
           type: string
           format: date-time
+          title: Created At
         updated_at:
           type: string
           format: date-time
-        expires_at:
-          type: string
-          format: date-time
-
-    AiMessageResponse:
+          title: Updated At
       type: object
-      required: [id, role, content, created_at]
+      required:
+      - id
+      - account_id
+      - amount
+      - currency_code
+      - reason
+      - status
+      - created_at
+      - updated_at
+      title: AccountHoldResponse
+    AccountLimitsResponse:
+      properties:
+        per_transaction_max:
+          type: string
+          title: Per Transaction Max
+        daily_outgoing_max:
+          type: string
+          title: Daily Outgoing Max
+        daily_outgoing_used:
+          type: string
+          title: Daily Outgoing Used
+        daily_outgoing_remaining:
+          type: string
+          title: Daily Outgoing Remaining
+        simulated_deposit_max:
+          type: string
+          title: Simulated Deposit Max
+      type: object
+      required:
+      - per_transaction_max
+      - daily_outgoing_max
+      - daily_outgoing_used
+      - daily_outgoing_remaining
+      - simulated_deposit_max
+      title: AccountLimitsResponse
+    AccountListResponse:
+      properties:
+        accounts:
+          items:
+            $ref: '#/components/schemas/AccountResponse'
+          type: array
+          title: Accounts
+        totals_by_currency:
+          additionalProperties:
+            type: string
+          type: object
+          title: Totals By Currency
+        simulated:
+          type: boolean
+          const: true
+          title: Simulated
+          default: true
+      type: object
+      required:
+      - accounts
+      - totals_by_currency
+      title: AccountListResponse
+    AccountLookupResponse:
+      properties:
+        account_number:
+          type: string
+          title: Account Number
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+        recipient_display_name:
+          type: string
+          title: Recipient Display Name
+        can_receive:
+          type: boolean
+          title: Can Receive
+      type: object
+      required:
+      - account_number
+      - currency_code
+      - recipient_display_name
+      - can_receive
+      title: AccountLookupResponse
+    AccountResponse:
       properties:
         id:
           type: string
           format: uuid
-        role:
-          $ref: "#/components/schemas/AiMessageRole"
-        content:
+          title: Id
+        account_number:
           type: string
-        tools_used:
-          type: [array, "null"]
-          items:
-            type: string
-        data_period:
-          type: [object, "null"]
-          properties:
-            from_date:
-              type: string
-              format: date
-            to_date:
-              type: string
-              format: date
-        validation_status:
-          type: [string, "null"]
-          enum: [VERIFIED, FALLBACK, NOT_APPLICABLE, null]
+          title: Account Number
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        ledger_balance:
+          type: string
+          title: Ledger Balance
+        held_balance:
+          type: string
+          title: Held Balance
+        available_balance:
+          type: string
+          title: Available Balance
+        annual_interest_rate_bps:
+          type: integer
+          title: Annual Interest Rate Bps
+          default: 150
+        simulated:
+          type: boolean
+          const: true
+          title: Simulated
+          default: true
         created_at:
           type: string
           format: date-time
-
-    ConversationDetail:
-      allOf:
-        - $ref: "#/components/schemas/ConversationSummary"
-        - type: object
-          required: [messages]
-          properties:
-            messages:
-              type: array
-              items:
-                $ref: "#/components/schemas/AiMessageResponse"
-
-    PaginatedConversations:
+          title: Created At
+        closed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Closed At
       type: object
-      required: [items, pagination]
+      required:
+      - id
+      - account_number
+      - currency_code
+      - status
+      - ledger_balance
+      - held_balance
+      - available_balance
+      - created_at
+      title: AccountResponse
+    AccountStatus:
+      type: string
+      enum:
+      - ACTIVE
+      - FROZEN
+      - CLOSED
+      title: AccountStatus
+    AdminReasonRequest:
       properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/ConversationSummary"
-        pagination:
-          $ref: "#/components/schemas/PaginationMeta"
-
-    SendAiMessageRequest:
+        reason:
+          type: string
+          maxLength: 500
+          minLength: 5
+          title: Reason
       type: object
-      required: [content]
+      required:
+      - reason
+      title: AdminReasonRequest
+    AiMessageResponse:
       properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        role:
+          $ref: '#/components/schemas/AIMessageRole'
         content:
           type: string
-          minLength: 1
-          maxLength: 2000
-
-    AiTurnResponse:
+          title: Content
+        tools_used:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Tools Used
+        data_period:
+          anyOf:
+          - $ref: '#/components/schemas/DataPeriodResponse'
+          - type: 'null'
+        validation_status:
+          anyOf:
+          - type: string
+            enum:
+            - VERIFIED
+            - FALLBACK
+            - NOT_APPLICABLE
+          - type: 'null'
+          title: Validation Status
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
       type: object
-      required: [user_message_id, assistant_message]
+      required:
+      - id
+      - role
+      - content
+      - created_at
+      title: AiMessageResponse
+    AiTurnResponse:
       properties:
         user_message_id:
           type: string
           format: uuid
+          title: User Message Id
         assistant_message:
-          $ref: "#/components/schemas/AiMessageResponse"
-
-    AdminReasonRequest:
+          $ref: '#/components/schemas/AiMessageResponse'
       type: object
-      required: [reason]
-      properties:
-        reason:
-          type: string
-          minLength: 5
-          maxLength: 500
-
-    ReversalResponse:
-      type: object
-      required: [reversal_transaction, original_transaction_status]
-      properties:
-        reversal_transaction:
-          $ref: "#/components/schemas/TransactionResponse"
-        original_transaction_status:
-          $ref: "#/components/schemas/TransactionStatus"
-
-    ReconciliationRunResponse:
-      type: object
-      required: [id, run_type, status, checks_summary, started_at, completed_at]
-      properties:
-        id:
-          type: string
-          format: uuid
-        triggered_by_user_id:
-          type: [string, "null"]
-          format: uuid
-        run_type:
-          $ref: "#/components/schemas/ReconciliationRunType"
-        status:
-          $ref: "#/components/schemas/ReconciliationStatus"
-        checks_summary:
-          type: object
-          additionalProperties: true
-        discrepancies:
-          type: [array, "null"]
-          items:
-            type: object
-            additionalProperties: true
-        started_at:
-          type: string
-          format: date-time
-        completed_at:
-          type: string
-          format: date-time
-
-    PaginatedReconciliations:
-      type: object
-      required: [items, pagination]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/ReconciliationRunResponse"
-        pagination:
-          $ref: "#/components/schemas/PaginationMeta"
-
+      required:
+      - user_message_id
+      - assistant_message
+      title: AiTurnResponse
     AuditLogEntry:
-      type: object
-      required: [id, actor_role, action, target_type, target_id, result, request_id, created_at]
       properties:
         id:
           type: string
           format: uuid
+          title: Id
         actor_id:
-          type: [string, "null"]
-          format: uuid
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Actor Id
         actor_role:
           type: string
+          title: Actor Role
         action:
           type: string
+          title: Action
         target_type:
           type: string
+          title: Target Type
         target_id:
           type: string
+          title: Target Id
         result:
-          $ref: "#/components/schemas/AuditResult"
+          $ref: '#/components/schemas/AuditResult'
         request_id:
           type: string
           format: uuid
+          title: Request Id
         source_ip:
-          type: [string, "null"]
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Ip
         details:
-          type: [object, "null"]
-          additionalProperties: true
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Details
         created_at:
           type: string
           format: date-time
-
-    PaginatedAuditLogs:
+          title: Created At
       type: object
-      required: [items, pagination]
+      required:
+      - id
+      - actor_role
+      - action
+      - target_type
+      - target_id
+      - result
+      - request_id
+      - created_at
+      title: AuditLogEntry
+    AuditResult:
+      type: string
+      enum:
+      - SUCCESS
+      - FAILURE
+      - DENIED
+      title: AuditResult
+    BeneficiaryListResponse:
       properties:
         items:
-          type: array
           items:
-            $ref: "#/components/schemas/AuditLogEntry"
+            $ref: '#/components/schemas/BeneficiaryResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: BeneficiaryListResponse
+    BeneficiaryResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        account_number:
+          type: string
+          title: Account Number
+        nickname:
+          type: string
+          title: Nickname
+        recipient_display_name:
+          type: string
+          title: Recipient Display Name
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - account_number
+      - nickname
+      - recipient_display_name
+      - currency_code
+      - created_at
+      - updated_at
+      title: BeneficiaryResponse
+    ChargeFeeRequest:
+      properties:
+        amount:
+          type: string
+          title: Amount
+        description:
+          type: string
+          maxLength: 255
+          minLength: 3
+          title: Description
+      type: object
+      required:
+      - amount
+      - description
+      title: ChargeFeeRequest
+    ConversationDetail:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        title:
+          type: string
+          title: Title
+        language:
+          $ref: '#/components/schemas/LanguageCode'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+        messages:
+          items:
+            $ref: '#/components/schemas/AiMessageResponse'
+          type: array
+          title: Messages
+      type: object
+      required:
+      - id
+      - title
+      - language
+      - created_at
+      - updated_at
+      - expires_at
+      - messages
+      title: ConversationDetail
+    ConversationSummary:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        title:
+          type: string
+          title: Title
+        language:
+          $ref: '#/components/schemas/LanguageCode'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+      type: object
+      required:
+      - id
+      - title
+      - language
+      - created_at
+      - updated_at
+      - expires_at
+      title: ConversationSummary
+    CreateAccountRequest:
+      properties:
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+      type: object
+      required:
+      - currency_code
+      title: CreateAccountRequest
+    CreateBeneficiaryRequest:
+      properties:
+        account_number:
+          type: string
+          maxLength: 32
+          minLength: 6
+          title: Account Number
+        nickname:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Nickname
+      type: object
+      required:
+      - account_number
+      - nickname
+      title: CreateBeneficiaryRequest
+    CreateConversationRequest:
+      properties:
+        title:
+          anyOf:
+          - type: string
+            maxLength: 120
+          - type: 'null'
+          title: Title
+        language:
+          anyOf:
+          - $ref: '#/components/schemas/LanguageCode'
+          - type: 'null'
+      type: object
+      title: CreateConversationRequest
+    CreateScheduledTransferRequest:
+      properties:
+        source_account_id:
+          type: string
+          format: uuid
+          title: Source Account Id
+        destination_account_number:
+          type: string
+          maxLength: 32
+          minLength: 6
+          title: Destination Account Number
+        amount:
+          type: string
+          title: Amount
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+        category:
+          $ref: '#/components/schemas/TransactionCategory'
+          default: TRANSFER
+        schedule_type:
+          type: string
+          enum:
+          - ONE_TIME
+          - MONTHLY
+          title: Schedule Type
+        scheduled_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Scheduled At
+        day_of_month:
+          anyOf:
+          - type: integer
+            maximum: 31.0
+            minimum: 1.0
+          - type: 'null'
+          title: Day Of Month
+        description:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Description
+      type: object
+      required:
+      - source_account_id
+      - destination_account_number
+      - amount
+      - currency_code
+      - schedule_type
+      title: CreateScheduledTransferRequest
+    CurrencyCode:
+      type: string
+      enum:
+      - LAK
+      - USD
+      - THB
+      title: CurrencyCode
+    DataPeriodResponse:
+      properties:
+        from_date:
+          type: string
+          format: date
+          title: From Date
+        to_date:
+          type: string
+          format: date
+          title: To Date
+      type: object
+      required:
+      - from_date
+      - to_date
+      title: DataPeriodResponse
+    DepositRequest:
+      properties:
+        amount:
+          type: string
+          title: Amount
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+        category:
+          $ref: '#/components/schemas/TransactionCategory'
+        memo:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Memo
+        destination_account_id:
+          type: string
+          format: uuid
+          title: Destination Account Id
+      type: object
+      required:
+      - amount
+      - currency_code
+      - category
+      - destination_account_id
+      title: DepositRequest
+    ExchangeRateListResponse:
+      properties:
+        rates:
+          items:
+            $ref: '#/components/schemas/ExchangeRateResponse'
+          type: array
+          title: Rates
+      type: object
+      required:
+      - rates
+      title: ExchangeRateListResponse
+    ExchangeRateResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        base_currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        quote_currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        rate:
+          type: string
+          title: Rate
+        spread_bps:
+          type: integer
+          title: Spread Bps
+        effective_at:
+          type: string
+          format: date-time
+          title: Effective At
+      type: object
+      required:
+      - id
+      - base_currency
+      - quote_currency
+      - rate
+      - spread_bps
+      - effective_at
+      title: ExchangeRateResponse
+    ForgotPasswordRequest:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+      type: object
+      required:
+      - email
+      title: ForgotPasswordRequest
+    FxQuoteResponse:
+      properties:
+        from_currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        to_currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        source_amount:
+          type: string
+          title: Source Amount
+        destination_amount:
+          type: string
+          title: Destination Amount
+        mid_rate:
+          type: string
+          title: Mid Rate
+        effective_rate:
+          type: string
+          title: Effective Rate
+        spread_bps:
+          type: integer
+          title: Spread Bps
+        rate_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Rate Id
+      type: object
+      required:
+      - from_currency
+      - to_currency
+      - source_amount
+      - destination_amount
+      - mid_rate
+      - effective_rate
+      - spread_bps
+      title: FxQuoteResponse
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    HealthResponse:
+      properties:
+        status:
+          type: string
+          const: ok
+          title: Status
+      type: object
+      required:
+      - status
+      title: HealthResponse
+    InterestAccrualResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        account_id:
+          type: string
+          format: uuid
+          title: Account Id
+        period_start:
+          type: string
+          format: date
+          title: Period Start
+        period_end:
+          type: string
+          format: date
+          title: Period End
+        principal_balance:
+          type: string
+          title: Principal Balance
+        annual_rate_bps:
+          type: integer
+          title: Annual Rate Bps
+        interest_amount:
+          type: string
+          title: Interest Amount
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+        transaction_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Transaction Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - account_id
+      - period_start
+      - period_end
+      - principal_balance
+      - annual_rate_bps
+      - interest_amount
+      - currency_code
+      - created_at
+      title: InterestAccrualResponse
+    InterestRunRequest:
+      properties:
+        period_start:
+          type: string
+          format: date
+          title: Period Start
+        period_end:
+          type: string
+          format: date
+          title: Period End
+      type: object
+      required:
+      - period_start
+      - period_end
+      title: InterestRunRequest
+    InterestRunResponse:
+      properties:
+        period_start:
+          type: string
+          format: date
+          title: Period Start
+        period_end:
+          type: string
+          format: date
+          title: Period End
+        processed_accounts:
+          type: integer
+          title: Processed Accounts
+        total_credited_by_currency:
+          additionalProperties:
+            type: string
+          type: object
+          title: Total Credited By Currency
+        accruals:
+          items:
+            $ref: '#/components/schemas/InterestAccrualResponse'
+          type: array
+          title: Accruals
+      type: object
+      required:
+      - period_start
+      - period_end
+      - processed_accounts
+      - total_credited_by_currency
+      - accruals
+      title: InterestRunResponse
+    JournalSummaryResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        posted_at:
+          type: string
+          format: date-time
+          title: Posted At
+      type: object
+      required:
+      - id
+      - posted_at
+      title: JournalSummaryResponse
+    LanguageCode:
+      type: string
+      enum:
+      - en
+      - th
+      title: LanguageCode
+    LoginRequest:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+        password:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: Password
+      type: object
+      required:
+      - email
+      - password
+      title: LoginRequest
+    LoginResponse:
+      properties:
+        user:
+          $ref: '#/components/schemas/UserResponse'
+        access_token_expires_in:
+          type: integer
+          title: Access Token Expires In
+        tokens:
+          anyOf:
+          - $ref: '#/components/schemas/MobileTokenPair'
+          - type: 'null'
+      type: object
+      required:
+      - user
+      - access_token_expires_in
+      title: LoginResponse
+    LogoutRequest:
+      properties:
+        refresh_token:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Refresh Token
+      type: object
+      title: LogoutRequest
+    MessageResponse:
+      properties:
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - message
+      title: MessageResponse
+    MfaStatusResponse:
+      properties:
+        totp_enabled:
+          type: boolean
+          title: Totp Enabled
+        totp_verified_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Totp Verified At
+        backup_codes_remaining:
+          type: integer
+          title: Backup Codes Remaining
+        step_up_enabled:
+          type: boolean
+          title: Step Up Enabled
+        thresholds_by_currency:
+          additionalProperties:
+            type: string
+          type: object
+          title: Thresholds By Currency
+      type: object
+      required:
+      - totp_enabled
+      - backup_codes_remaining
+      - step_up_enabled
+      - thresholds_by_currency
+      title: MfaStatusResponse
+    MfaStepUpRequest:
+      properties:
+        code:
+          type: string
+          maxLength: 16
+          minLength: 6
+          title: Code
+        action:
+          type: string
+          enum:
+          - TRANSFER
+          - WITHDRAWAL
+          - SCHEDULED_TRANSFER
+          title: Action
+        amount:
+          type: string
+          title: Amount
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+      type: object
+      required:
+      - code
+      - action
+      - amount
+      - currency_code
+      title: MfaStepUpRequest
+    MfaStepUpResponse:
+      properties:
+        step_up_token:
+          type: string
+          title: Step Up Token
+        expires_in:
+          type: integer
+          title: Expires In
+      type: object
+      required:
+      - step_up_token
+      - expires_in
+      title: MfaStepUpResponse
+    MfaTotpDisableRequest:
+      properties:
+        password:
+          type: string
+          maxLength: 128
+          minLength: 1
+          title: Password
+        code:
+          type: string
+          maxLength: 16
+          minLength: 6
+          title: Code
+      type: object
+      required:
+      - password
+      - code
+      title: MfaTotpDisableRequest
+    MfaTotpSetupResponse:
+      properties:
+        secret:
+          type: string
+          title: Secret
+        otpauth_uri:
+          type: string
+          title: Otpauth Uri
+        issuer:
+          type: string
+          title: Issuer
+        account_name:
+          type: string
+          title: Account Name
+      type: object
+      required:
+      - secret
+      - otpauth_uri
+      - issuer
+      - account_name
+      title: MfaTotpSetupResponse
+    MfaTotpVerifyRequest:
+      properties:
+        code:
+          type: string
+          maxLength: 16
+          minLength: 6
+          title: Code
+      type: object
+      required:
+      - code
+      title: MfaTotpVerifyRequest
+    MfaTotpVerifyResponse:
+      properties:
+        enabled:
+          type: boolean
+          const: true
+          title: Enabled
+          default: true
+        backup_codes:
+          items:
+            type: string
+          type: array
+          title: Backup Codes
+      type: object
+      required:
+      - backup_codes
+      title: MfaTotpVerifyResponse
+    MobileTokenPair:
+      properties:
+        access_token:
+          type: string
+          title: Access Token
+        refresh_token:
+          type: string
+          title: Refresh Token
+        token_type:
+          type: string
+          const: bearer
+          title: Token Type
+          default: bearer
+        expires_in:
+          type: integer
+          title: Expires In
+      type: object
+      required:
+      - access_token
+      - refresh_token
+      - expires_in
+      title: MobileTokenPair
+    PaginatedAuditLogs:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/AuditLogEntry'
+          type: array
+          title: Items
         pagination:
-          $ref: "#/components/schemas/PaginationMeta"
+          $ref: '#/components/schemas/PaginationMeta'
+      type: object
+      required:
+      - items
+      - pagination
+      title: PaginatedAuditLogs
+    PaginatedConversations:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ConversationSummary'
+          type: array
+          title: Items
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+      type: object
+      required:
+      - items
+      - pagination
+      title: PaginatedConversations
+    PaginatedReconciliations:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ReconciliationRunResponse'
+          type: array
+          title: Items
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+      type: object
+      required:
+      - items
+      - pagination
+      title: PaginatedReconciliations
+    PaginatedTransactions:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/TransactionResponse'
+          type: array
+          title: Items
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+      type: object
+      required:
+      - items
+      - pagination
+      title: PaginatedTransactions
+    PaginationMeta:
+      properties:
+        limit:
+          type: integer
+          title: Limit
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+        has_more:
+          type: boolean
+          title: Has More
+      type: object
+      required:
+      - limit
+      - next_cursor
+      - has_more
+      title: PaginationMeta
+    PlaceHoldRequest:
+      properties:
+        amount:
+          type: string
+          title: Amount
+        reason:
+          type: string
+          maxLength: 255
+          minLength: 3
+          title: Reason
+        expires_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expires At
+      type: object
+      required:
+      - amount
+      - reason
+      title: PlaceHoldRequest
+    ProcessDueScheduledResponse:
+      properties:
+        processed:
+          type: integer
+          title: Processed
+        succeeded:
+          type: integer
+          title: Succeeded
+        failed:
+          type: integer
+          title: Failed
+        skipped:
+          type: integer
+          title: Skipped
+      type: object
+      required:
+      - processed
+      - succeeded
+      - failed
+      - skipped
+      title: ProcessDueScheduledResponse
+    ReadinessResponse:
+      properties:
+        status:
+          type: string
+          enum:
+          - ready
+          - degraded
+          title: Status
+        database:
+          type: string
+          enum:
+          - up
+          - down
+          title: Database
+        redis:
+          type: string
+          enum:
+          - up
+          - down
+          title: Redis
+      type: object
+      required:
+      - status
+      - database
+      - redis
+      title: ReadinessResponse
+    ReconciliationRunResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        triggered_by_user_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Triggered By User Id
+        run_type:
+          $ref: '#/components/schemas/ReconciliationRunType'
+        status:
+          $ref: '#/components/schemas/ReconciliationStatus'
+        checks_summary:
+          additionalProperties: true
+          type: object
+          title: Checks Summary
+        discrepancies:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          title: Discrepancies
+        started_at:
+          type: string
+          format: date-time
+          title: Started At
+        completed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Completed At
+      type: object
+      required:
+      - id
+      - run_type
+      - status
+      - checks_summary
+      - started_at
+      title: ReconciliationRunResponse
+    ReconciliationRunType:
+      type: string
+      enum:
+      - NIGHTLY
+      - ON_DEMAND
+      title: ReconciliationRunType
+    ReconciliationStatus:
+      type: string
+      enum:
+      - PASSED
+      - DISCREPANCY
+      - FAILED
+      title: ReconciliationStatus
+    RefreshRequest:
+      properties:
+        refresh_token:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Refresh Token
+      type: object
+      title: RefreshRequest
+    RefreshResponse:
+      properties:
+        access_token_expires_in:
+          type: integer
+          title: Access Token Expires In
+        tokens:
+          anyOf:
+          - $ref: '#/components/schemas/MobileTokenPair'
+          - type: 'null'
+      type: object
+      required:
+      - access_token_expires_in
+      title: RefreshResponse
+    RegisterRequest:
+      properties:
+        email:
+          type: string
+          maxLength: 255
+          format: email
+          title: Email
+        password:
+          type: string
+          maxLength: 128
+          minLength: 12
+          title: Password
+        display_name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Display Name
+        preferred_language:
+          $ref: '#/components/schemas/LanguageCode'
+          default: en
+        timezone:
+          type: string
+          maxLength: 64
+          title: Timezone
+          default: Asia/Vientiane
+      type: object
+      required:
+      - email
+      - password
+      - display_name
+      title: RegisterRequest
+    RegisterResponse:
+      properties:
+        user:
+          $ref: '#/components/schemas/UserResponse'
+      type: object
+      required:
+      - user
+      title: RegisterResponse
+    ResendVerificationRequest:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+      type: object
+      required:
+      - email
+      title: ResendVerificationRequest
+    ResetPasswordRequest:
+      properties:
+        token:
+          type: string
+          maxLength: 256
+          minLength: 16
+          title: Token
+        new_password:
+          type: string
+          maxLength: 128
+          minLength: 12
+          title: New Password
+      type: object
+      required:
+      - token
+      - new_password
+      title: ResetPasswordRequest
+    ReversalResponse:
+      properties:
+        reversal_transaction:
+          $ref: '#/components/schemas/TransactionResponse'
+        original_transaction_status:
+          $ref: '#/components/schemas/TransactionStatus'
+      type: object
+      required:
+      - reversal_transaction
+      - original_transaction_status
+      title: ReversalResponse
+    ScheduledTransferListResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ScheduledTransferResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: ScheduledTransferListResponse
+    ScheduledTransferResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        source_account_id:
+          type: string
+          format: uuid
+          title: Source Account Id
+        destination_account_number:
+          type: string
+          title: Destination Account Number
+        amount:
+          type: string
+          title: Amount
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+        category:
+          $ref: '#/components/schemas/TransactionCategory'
+        schedule_type:
+          type: string
+          enum:
+          - ONE_TIME
+          - MONTHLY
+          title: Schedule Type
+        day_of_month:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Day Of Month
+        next_run_at:
+          type: string
+          format: date-time
+          title: Next Run At
+        last_run_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Last Run At
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - PAUSED
+          - COMPLETED
+          - CANCELLED
+          title: Status
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        failure_count:
+          type: integer
+          title: Failure Count
+        last_error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Error
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+        recent_runs:
+          items:
+            $ref: '#/components/schemas/ScheduledTransferRunResponse'
+          type: array
+          title: Recent Runs
+      type: object
+      required:
+      - id
+      - source_account_id
+      - destination_account_number
+      - amount
+      - currency_code
+      - category
+      - schedule_type
+      - next_run_at
+      - status
+      - failure_count
+      - created_at
+      - updated_at
+      title: ScheduledTransferResponse
+    ScheduledTransferRunResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        scheduled_for:
+          type: string
+          format: date-time
+          title: Scheduled For
+        status:
+          type: string
+          enum:
+          - PROCESSING
+          - SUCCEEDED
+          - FAILED
+          title: Status
+        transaction_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Transaction Id
+        error_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error Code
+        error_message:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error Message
+        executed_at:
+          type: string
+          format: date-time
+          title: Executed At
+      type: object
+      required:
+      - id
+      - scheduled_for
+      - status
+      - executed_at
+      title: ScheduledTransferRunResponse
+    SendAiMessageRequest:
+      properties:
+        content:
+          type: string
+          maxLength: 2000
+          minLength: 1
+          title: Content
+      type: object
+      required:
+      - content
+      title: SendAiMessageRequest
+    TransactionCategory:
+      type: string
+      enum:
+      - FOOD
+      - TRANSPORT
+      - SHOPPING
+      - BILLS
+      - SALARY
+      - TRANSFER
+      - OTHER
+      title: TransactionCategory
+    TransactionDetailResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        type:
+          $ref: '#/components/schemas/TransactionType'
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+        source_account_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Source Account Id
+        destination_account_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Destination Account Id
+        amount:
+          type: string
+          title: Amount
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+        destination_amount:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Destination Amount
+        destination_currency_code:
+          anyOf:
+          - $ref: '#/components/schemas/CurrencyCode'
+          - type: 'null'
+        exchange_rate_applied:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Exchange Rate Applied
+        category:
+          $ref: '#/components/schemas/TransactionCategory'
+        memo:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Memo
+        reversed_transaction_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Reversed Transaction Id
+        failure_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Failure Reason
+        reversal_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reversal Reason
+        simulated:
+          type: boolean
+          const: true
+          title: Simulated
+          default: true
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        completed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Completed At
+        source_account_number_masked:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Account Number Masked
+        destination_account_number_masked:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Destination Account Number Masked
+        reversal_transaction_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Reversal Transaction Id
+        journal_entry:
+          anyOf:
+          - $ref: '#/components/schemas/JournalSummaryResponse'
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - type
+      - status
+      - amount
+      - currency_code
+      - category
+      - created_at
+      title: TransactionDetailResponse
+    TransactionResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        type:
+          $ref: '#/components/schemas/TransactionType'
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+        source_account_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Source Account Id
+        destination_account_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Destination Account Id
+        amount:
+          type: string
+          title: Amount
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+        destination_amount:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Destination Amount
+        destination_currency_code:
+          anyOf:
+          - $ref: '#/components/schemas/CurrencyCode'
+          - type: 'null'
+        exchange_rate_applied:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Exchange Rate Applied
+        category:
+          $ref: '#/components/schemas/TransactionCategory'
+        memo:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Memo
+        reversed_transaction_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Reversed Transaction Id
+        failure_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Failure Reason
+        reversal_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reversal Reason
+        simulated:
+          type: boolean
+          const: true
+          title: Simulated
+          default: true
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        completed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Completed At
+      type: object
+      required:
+      - id
+      - type
+      - status
+      - amount
+      - currency_code
+      - category
+      - created_at
+      title: TransactionResponse
+    TransactionStatus:
+      type: string
+      enum:
+      - PENDING
+      - PROCESSING
+      - COMPLETED
+      - FAILED
+      - REVERSED
+      title: TransactionStatus
+    TransactionType:
+      type: string
+      enum:
+      - DEPOSIT
+      - WITHDRAWAL
+      - TRANSFER
+      - REVERSAL
+      - FEE
+      - INTEREST
+      title: TransactionType
+    TransferRequest:
+      properties:
+        amount:
+          type: string
+          title: Amount
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+        category:
+          $ref: '#/components/schemas/TransactionCategory'
+        memo:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Memo
+        source_account_id:
+          type: string
+          format: uuid
+          title: Source Account Id
+        destination_account_number:
+          type: string
+          maxLength: 32
+          minLength: 6
+          title: Destination Account Number
+        expected_rate:
+          anyOf:
+          - type: string
+            maxLength: 32
+          - type: 'null'
+          title: Expected Rate
+      type: object
+      required:
+      - amount
+      - currency_code
+      - category
+      - source_account_id
+      - destination_account_number
+      title: TransferRequest
+    UpdateBeneficiaryRequest:
+      properties:
+        nickname:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Nickname
+      type: object
+      required:
+      - nickname
+      title: UpdateBeneficiaryRequest
+    UpdateExchangeRateRequest:
+      properties:
+        base_currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        quote_currency:
+          $ref: '#/components/schemas/CurrencyCode'
+        rate:
+          type: string
+          title: Rate
+        spread_bps:
+          type: integer
+          maximum: 2000.0
+          minimum: 0.0
+          title: Spread Bps
+          default: 0
+      type: object
+      required:
+      - base_currency
+      - quote_currency
+      - rate
+      title: UpdateExchangeRateRequest
+    UpdateScheduledTransferRequest:
+      properties:
+        action:
+          type: string
+          enum:
+          - PAUSE
+          - RESUME
+          - CANCEL
+          title: Action
+      type: object
+      required:
+      - action
+      title: UpdateScheduledTransferRequest
+    UpdateUserRequest:
+      properties:
+        display_name:
+          anyOf:
+          - type: string
+            maxLength: 100
+            minLength: 1
+          - type: 'null'
+          title: Display Name
+        preferred_language:
+          anyOf:
+          - $ref: '#/components/schemas/LanguageCode'
+          - type: 'null'
+        timezone:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Timezone
+      type: object
+      title: UpdateUserRequest
+    UserResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        email:
+          type: string
+          format: email
+          title: Email
+        display_name:
+          type: string
+          title: Display Name
+        role:
+          $ref: '#/components/schemas/UserRole'
+        preferred_language:
+          $ref: '#/components/schemas/LanguageCode'
+        timezone:
+          type: string
+          title: Timezone
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        totp_enabled:
+          type: boolean
+          title: Totp Enabled
+          default: false
+        email_verified:
+          type: boolean
+          title: Email Verified
+          default: false
+        email_verified_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Email Verified At
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - email
+      - display_name
+      - role
+      - preferred_language
+      - timezone
+      - status
+      - created_at
+      title: UserResponse
+    UserRole:
+      type: string
+      enum:
+      - CUSTOMER
+      - ADMIN
+      title: UserRole
+    UserStatus:
+      type: string
+      enum:
+      - ACTIVE
+      - SUSPENDED
+      title: UserStatus
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    VerifyEmailRequest:
+      properties:
+        token:
+          type: string
+          maxLength: 256
+          minLength: 16
+          title: Token
+      type: object
+      required:
+      - token
+      title: VerifyEmailRequest
+    VerifyEmailResponse:
+      properties:
+        verified:
+          type: boolean
+          const: true
+          title: Verified
+          default: true
+        email:
+          type: string
+          format: email
+          title: Email
+      type: object
+      required:
+      - email
+      title: VerifyEmailResponse
+    WithdrawalRequest:
+      properties:
+        amount:
+          type: string
+          title: Amount
+        currency_code:
+          $ref: '#/components/schemas/CurrencyCode'
+        category:
+          $ref: '#/components/schemas/TransactionCategory'
+        memo:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Memo
+        source_account_id:
+          type: string
+          format: uuid
+          title: Source Account Id
+      type: object
+      required:
+      - amount
+      - currency_code
+      - category
+      - source_account_id
+      title: WithdrawalRequest

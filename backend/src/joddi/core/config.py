@@ -7,10 +7,16 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[4] / ".env"
+_INSECURE_JWT_PLACEHOLDERS = frozenset(
+    {
+        "dev-only-change-me-to-a-32-char-random-secret",
+        "CHANGE_ME_TO_A_LONG_RANDOM_SECRET_AT_LEAST_32_CHARS",
+    }
+)
 
 
 class Settings(BaseSettings):
@@ -32,6 +38,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://localhost:8080"]
     )
+    trusted_proxy_ips: list[str] = Field(default_factory=list)
     default_timezone: str = "Asia/Vientiane"
 
     # PostgreSQL (separate runtime app role vs migration role per FR-LED-002)
@@ -52,6 +59,29 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 7
     cookie_secure: bool = False
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+
+    # Step-Up MFA (TOTP)
+    mfa_encryption_key: str = ""
+    mfa_step_up_enabled: bool = True
+    mfa_step_up_token_ttl_seconds: int = 120
+    mfa_step_up_threshold_lak: Decimal = Decimal("5000000")
+    mfa_step_up_threshold_usd: Decimal = Decimal("250.00")
+    mfa_step_up_threshold_thb: Decimal = Decimal("8000.00")
+
+    # Email Verification & Password Reset
+    require_email_verification: bool = False
+    email_verification_ttl_hours: int = 24
+    password_reset_ttl_minutes: int = 15
+    frontend_base_url: str = "http://localhost:5173"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "no-reply@joddi.local"
+
+    # Background Scheduler (Scheduled & Recurring Transfers)
+    scheduler_enabled: bool = True
+    scheduler_poll_seconds: float = 15.0
 
     # Transaction Limits per Currency (SRS Section 5.6)
     limit_per_txn_max_lak: Decimal = Decimal("20000000")
@@ -74,6 +104,21 @@ class Settings(BaseSettings):
     ai_timeout_seconds: float = 30.0
     ai_rate_limit_per_minute: int = 10
     ai_rate_limit_per_day: int = 200
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> Settings:
+        """Refuse insecure dev defaults when running with APP_ENV=production."""
+        if self.app_env == "production":
+            if (
+                len(self.jwt_secret_key.strip()) < 32
+                or self.jwt_secret_key in _INSECURE_JWT_PLACEHOLDERS
+            ):
+                raise ValueError(
+                    "JWT_SECRET_KEY must be set to a unique >=32-character secret in production."
+                )
+            if not self.cookie_secure:
+                raise ValueError("COOKIE_SECURE must be true in production.")
+        return self
 
 
 @lru_cache(maxsize=1)

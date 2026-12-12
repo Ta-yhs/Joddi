@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -28,6 +29,16 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
         return bool(_password_hasher.verify(password_hash, plain_password))
     except (VerifyMismatchError, InvalidHashError):
         return False
+
+
+async def hash_password_async(plain_password: str) -> str:
+    """Hash a plaintext password in a worker thread without blocking the event loop."""
+    return await asyncio.to_thread(hash_password, plain_password)
+
+
+async def verify_password_async(plain_password: str, password_hash: str) -> bool:
+    """Verify plaintext password against Argon2id hash without blocking the event loop."""
+    return await asyncio.to_thread(verify_password, plain_password, password_hash)
 
 
 def create_access_token(user_id: str, role: str) -> tuple[str, int]:

@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from uuid import UUID, uuid4
 
+import jwt
+import pytest
 from fastapi import Depends
 from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from joddi.core.config import Settings, get_settings
 from joddi.core.database import get_db_session
 from joddi.core.enums import AuditResult, UserRole, UserStatus
 from joddi.core.security import hash_token
@@ -628,3 +632,111 @@ async def test_invalid_bearer_header_never_falls_back_to_cookies(
     )
     assert bad_mob_refresh.status_code == 401
     assert bad_mob_refresh.json()["error"]["code"] == "AUTH_UNAUTHORIZED"
+
+
+async def test_expired_access_cookie_logout_still_revokes_refresh_family(
+    client: AsyncClient,
+    app_db_session: AsyncSession,
+) -> None:
+    user_id, _, csrf = await _register_and_login(client)
+    refresh_raw = client.cookies.get(REFRESH_TOKEN_COOKIE)
+    assert refresh_raw is not None
+
+    settings = get_settings()
+    expired_access = jwt.encode(
+        {
+            "sub": user_id,
+            "role": UserRole.CUSTOMER.value,
+            "iat": 1000,
+            "exp": 1001,
+            "jti": str(uuid4()),
+        },
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+    client.cookies.set(ACCESS_TOKEN_COOKIE, expired_access)
+
+    logout_resp = await client.post("/api/v1/auth/logout", headers={CSRF_HEADER: csrf})
+    assert logout_resp.status_code == 204
+
+    token_row = (
+        await app_db_session.execute(
+            select(RefreshToken).where(RefreshToken.token_hash == hash_token(refresh_raw))
+        )
+    ).scalar_one()
+    assert token_row.revoked_at is not None
+
+
+async def test_untrusted_x_forwarded_for_ignored_for_rate_limit_and_audit_ip(
+    client: AsyncClient,
+    app_db_session: AsyncSession,
+) -> None:
+    user_id, _, _ = await _register_and_login(client)
+    audits = list(
+        (
+            await app_db_session.execute(
+                select(AuditLog).where(
+                    AuditLog.actor_id == UUID(user_id), AuditLog.action == "LOGIN"
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert audits
+
+    # _register_and_login already used 1 of the 10 allowed /auth/login attempts/min.
+    # Rotating spoofed X-Forwarded-For from an untrusted peer cannot bypass login rate limit
+    # nor record spoofed IP in audit_logs.
+    for idx in range(9):
+        await client.post(
+            "/api/v1/auth/login",
+            json={"email": "nobody@example.com", "password": "WrongPassword!2026"},
+            headers={"X-Forwarded-For": f"203.0.113.{idx + 1}"},
+        )
+
+    blocked = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "nobody@example.com", "password": "WrongPassword!2026"},
+        headers={"X-Forwarded-For": "203.0.113.250"},
+    )
+    assert blocked.status_code == 429
+
+    # Verify latest failed login audit log did not trust spoofed X-Forwarded-For IP
+    latest_failed = (
+        (
+            await app_db_session.execute(
+                select(AuditLog)
+                .where(AuditLog.action == "LOGIN", AuditLog.result == AuditResult.FAILURE.value)
+                .order_by(AuditLog.created_at.desc())
+                .limit(5)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert latest_failed
+    assert all(not str(entry.source_ip or "").startswith("203.0.113.") for entry in latest_failed)
+
+
+def test_production_settings_reject_placeholder_jwt_and_insecure_cookie() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="production",
+            jwt_secret_key="dev-only-change-me-to-a-32-char-random-secret",
+            cookie_secure=True,
+        )
+
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="production",
+            jwt_secret_key="a-unique-production-secret-at-least-32-chars",
+            cookie_secure=False,
+        )
+
+    ok_settings = Settings(
+        app_env="production",
+        jwt_secret_key="a-unique-production-secret-at-least-32-chars",
+        cookie_secure=True,
+    )
+    assert ok_settings.app_env == "production"

@@ -19,7 +19,8 @@ class GLAccount(Base):
     __tablename__ = "gl_accounts"
     __table_args__ = (
         CheckConstraint(
-            "account_type IN ('ASSET', 'LIABILITY')", name="gl_accounts_account_type_valid"
+            "account_type IN ('ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE')",
+            name="gl_accounts_account_type_valid",
         ),
         CheckConstraint(
             "normal_balance IN ('DEBIT', 'CREDIT')", name="gl_accounts_normal_balance_valid"

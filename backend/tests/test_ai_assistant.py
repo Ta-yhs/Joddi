@@ -6,15 +6,17 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from joddi.core.database import get_db_session, get_db_session_factory
-from joddi.core.enums import AIToolOutcome, AuditResult
+from joddi.core.enums import AIToolOutcome, AuditResult, UserRole
 from joddi.main import create_app
 from joddi.modules.ai.models import AIMessage, AIToolCall
 from joddi.modules.ai.provider import (
@@ -22,10 +24,12 @@ from joddi.modules.ai.provider import (
     AIProviderResponse,
     ChatMessage,
     MockAIProvider,
+    OpenAICompatibleProvider,
     ToolCallRequest,
 )
 from joddi.modules.ai.router import get_ai_provider_dep
-from joddi.modules.ai.tools import AIToolExecutor
+from joddi.modules.ai.tools import AIToolExecutor, ExecutedToolResult
+from joddi.modules.ai.validator import validate_numeric_claims
 from joddi.modules.audit.models import AuditLog
 from joddi.modules.identity.dependencies import CSRF_COOKIE, CSRF_HEADER
 from joddi.modules.identity.models import User
@@ -36,6 +40,7 @@ async def _make_ai_client(
     test_session_factory: async_sessionmaker[AsyncSession],
     *,
     provider: AIProvider | None = None,
+    role: UserRole = UserRole.CUSTOMER,
     display_name: str = "Somchai AI",
     preferred_language: str = "th",
 ) -> AsyncIterator[tuple[AsyncClient, str, str]]:
@@ -67,6 +72,13 @@ async def _make_ai_client(
         )
         assert reg.status_code == 201
         user_id: str = reg.json()["user"]["id"]
+
+        if role == UserRole.ADMIN:
+            async with test_session_factory() as session:
+                await session.execute(
+                    update(User).where(User.id == UUID(user_id)).values(role=UserRole.ADMIN.value)
+                )
+                await session.commit()
 
         login = await client.post(
             "/api/v1/auth/login",
@@ -684,3 +696,210 @@ async def test_ai_per_user_rate_limit_enforced(
             .all()
         )
         assert len(audits) >= 1
+
+
+def test_ai_numeric_validator_edge_cases() -> None:
+    # 1. No-tools response with fabricated amount -> FALLBACK
+    res_no_tools_claim = validate_numeric_claims("Your balance is 500.00 THB.", [])
+    assert res_no_tools_claim.valid is False
+    assert res_no_tools_claim.status == "FALLBACK"
+
+    # 2. No-tools general prose (dates/IDs/masked acct only) -> NOT_APPLICABLE
+    conv_id = str(uuid4())
+    res_no_tools_prose = validate_numeric_claims(
+        f"Summary on 2026-12-06 for account ****1234 (ref {conv_id}).", []
+    )
+    assert res_no_tools_prose.valid is True
+    assert res_no_tools_prose.status == "NOT_APPLICABLE"
+
+    # 3. Thai currency units, negative cashflow, UUID/date scrubbing
+    tool_res = [
+        ExecutedToolResult(
+            tool_call_id="tc-1",
+            tool_name="get_period_summary",
+            outcome=AIToolOutcome.SUCCESS,
+            payload={
+                "currency_summaries": [
+                    {
+                        "currency": "THB",
+                        "total_income": "1500.00",
+                        "total_expense": "2000.00",
+                        "net_cashflow": "-500.00",
+                    }
+                ]
+            },
+            data_period=None,
+            latency_ms=5,
+            argument_hash="h" * 64,
+            result_size=1,
+        )
+    ]
+    res_ok_thai = validate_numeric_claims(
+        f"วันที่ 2026-12-06 กระแสเงินสดสุทธิ -500.00 บาท และรายรับ 1,500.00 บาท (ref {conv_id})",
+        tool_res,
+    )
+    assert res_ok_thai.valid is True
+    assert res_ok_thai.status == "VERIFIED"
+
+    res_bad_thai = validate_numeric_claims("ยอดสุทธิของคุณคือ 999.00 บาท", tool_res)
+    assert res_bad_thai.valid is False
+    assert res_bad_thai.status == "FALLBACK"
+
+
+async def test_openai_provider_recovers_from_malformed_tool_json() -> None:
+    provider = OpenAICompatibleProvider(
+        api_key="test-key", base_url="http://localhost:9999", model="stub-model"
+    )
+    fake_tc = SimpleNamespace(
+        id="tc_bad_1",
+        function=SimpleNamespace(name="get_account_balances", arguments="{not-valid-json"),
+        model_dump=lambda exclude_none=True: {
+            "id": "tc_bad_1",
+            "type": "function",
+            "function": {"name": "get_account_balances", "arguments": "{not-valid-json"},
+        },
+    )
+    fake_completion = SimpleNamespace(
+        model="stub-model",
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="", tool_calls=[fake_tc]),
+            )
+        ],
+    )
+
+    async def _fake_create(**_kwargs: Any) -> Any:
+        return fake_completion
+
+    provider._client.chat.completions.create = _fake_create  # type: ignore[method-assign]
+    resp = await provider.complete([ChatMessage(role="user", content="Balance?")])
+    await provider.aclose()
+
+    assert len(resp.tool_calls) == 1
+    assert "__malformed_json__" in resp.tool_calls[0].arguments
+
+
+async def test_ai_tools_include_incoming_fx_fee_and_interest_in_period_and_spending(
+    test_session_factory: async_sessionmaker[AsyncSession],
+    app_db_session: AsyncSession,
+) -> None:
+    async with (
+        _make_ai_client(test_session_factory, display_name="USD Sender") as (
+            sender,
+            _,
+            csrf_s,
+        ),
+        _make_ai_client(test_session_factory, display_name="THB Recipient AI") as (
+            recip,
+            recip_user_id,
+            csrf_r,
+        ),
+        _make_ai_client(test_session_factory, role=UserRole.ADMIN, display_name="AI Admin") as (
+            admin,
+            _,
+            csrf_a,
+        ),
+    ):
+        acc_usd = (
+            await sender.post(
+                "/api/v1/accounts", json={"currency_code": "USD"}, headers={CSRF_HEADER: csrf_s}
+            )
+        ).json()
+        acc_thb = (
+            await recip.post(
+                "/api/v1/accounts", json={"currency_code": "THB"}, headers={CSRF_HEADER: csrf_r}
+            )
+        ).json()
+
+        await sender.post(
+            "/api/v1/transactions/deposits",
+            json={
+                "destination_account_id": acc_usd["id"],
+                "amount": "200.00",
+                "currency_code": "USD",
+                "category": "SALARY",
+            },
+            headers=_idem_headers(csrf_s),
+        )
+        fx_xfer = await sender.post(
+            "/api/v1/transactions/transfers",
+            json={
+                "source_account_id": acc_usd["id"],
+                "destination_account_number": acc_thb["account_number"],
+                "amount": "100.00",
+                "currency_code": "USD",
+                "category": "TRANSFER",
+            },
+            headers=_idem_headers(csrf_s),
+        )
+        assert fx_xfer.status_code == 201
+        fx_thb_in = Decimal(fx_xfer.json()["destination_amount"])
+
+        # Admin charges 25.00 THB maintenance fee and credits historical interest
+        fee_resp = await admin.post(
+            f"/api/v1/admin/accounts/{acc_thb['id']}/fees",
+            headers={CSRF_HEADER: csrf_a},
+            json={"amount": "25.00", "description": "Monthly fee"},
+        )
+        assert fee_resp.status_code == 201
+
+        today = date.today()
+        # Run interest for a unique prior 30-day span so completed_at is today
+        int_resp = await admin.post(
+            "/api/v1/admin/interest/run",
+            headers={CSRF_HEADER: csrf_a},
+            json={
+                "period_start": "2019-06-01",
+                "period_end": "2019-06-30",
+            },
+        )
+        assert int_resp.status_code == 200
+        recip_accruals = [
+            Decimal(a["interest_amount"])
+            for a in int_resp.json()["accruals"]
+            if a["account_id"] == acc_thb["id"]
+        ]
+        interest_in = sum(recip_accruals, Decimal("0"))
+        assert interest_in > Decimal("0")
+
+        recip_user = (
+            await app_db_session.execute(select(User).where(User.id == UUID(recip_user_id)))
+        ).scalar_one()
+
+        period_res = await AIToolExecutor.execute(
+            app_db_session,
+            user=recip_user,
+            conversation_id=uuid4(),
+            tool_call_id="tc-period-fx",
+            tool_name="get_period_summary",
+            raw_arguments={
+                "from_date": (today - timedelta(days=1)).isoformat(),
+                "to_date": today.isoformat(),
+                "currency_code": "THB",
+            },
+            request_id=uuid4(),
+            source_ip=None,
+        )
+        assert period_res.outcome == AIToolOutcome.SUCCESS
+        thb_summary = period_res.payload["summary_by_currency"]["THB"]
+        assert Decimal(thb_summary["total_income"]) == fx_thb_in + interest_in
+        assert Decimal(thb_summary["total_expenses"]) == Decimal("25.00")
+
+        spend_res = await AIToolExecutor.execute(
+            app_db_session,
+            user=recip_user,
+            conversation_id=uuid4(),
+            tool_call_id="tc-spend-fee",
+            tool_name="get_spending_by_category",
+            raw_arguments={
+                "from_date": (today - timedelta(days=1)).isoformat(),
+                "to_date": today.isoformat(),
+                "currency_code": "THB",
+            },
+            request_id=uuid4(),
+            source_ip=None,
+        )
+        assert spend_res.outcome == AIToolOutcome.SUCCESS
+        assert Decimal(spend_res.payload["spending_by_currency"]["THB"]["total_spent"]) == Decimal(
+            "25.00"
+        )

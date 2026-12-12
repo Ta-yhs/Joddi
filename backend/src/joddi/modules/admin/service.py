@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
+from collections import defaultdict
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import and_, or_, select, tuple_
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import and_, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from joddi.core.enums import (
@@ -22,10 +22,11 @@ from joddi.core.enums import (
     TransactionStatus,
     TransactionType,
 )
-from joddi.core.errors import AppError, ErrorBody, ErrorCode, ErrorEnvelope
+from joddi.core.errors import AppError, ErrorCode
 from joddi.core.money import format_monetary_amount, vientiane_date_range_to_utc
 from joddi.core.pagination import PaginationMeta, decode_cursor, encode_cursor
 from joddi.modules.accounts.models import Account
+from joddi.modules.accounts.schemas import AccountListResponse, AccountResponse
 from joddi.modules.admin.models import ReconciliationRun
 from joddi.modules.admin.schemas import (
     AuditLogEntry,
@@ -36,33 +37,17 @@ from joddi.modules.admin.schemas import (
 )
 from joddi.modules.audit.models import AuditLog
 from joddi.modules.audit.service import AuditService
+from joddi.modules.holds_fees.service import AccountHoldService
 from joddi.modules.identity.models import User
 from joddi.modules.ledger.models import JournalEntry, LedgerEntry
 from joddi.modules.ledger.service import LedgerPostingService, PostingLine
-from joddi.modules.transactions.idempotency import IdempotencyService
+from joddi.modules.transactions.idempotency import (
+    IdempotencyService,
+    MoneyMovementResult,
+    run_idempotent_with_retry,
+)
 from joddi.modules.transactions.models import Transaction
 from joddi.modules.transactions.schemas import PaginatedTransactions, TransactionResponse
-from joddi.modules.transactions.service import (
-    MAX_RETRY_ATTEMPTS,
-    RETRY_BACKOFF_SECONDS,
-    RETRYABLE_SQLSTATES,
-    MoneyMovementResult,
-)
-
-
-def _is_retryable_db_error(exc: DBAPIError) -> bool:
-    orig = getattr(exc, "orig", None)
-    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
-    return sqlstate in RETRYABLE_SQLSTATES
-
-
-def _error_snapshot(exc: AppError, request_id: UUID) -> dict[str, Any]:
-    envelope = ErrorEnvelope(
-        error=ErrorBody(code=exc.code.value, message=exc.message, details=exc.details),
-        request_id=str(request_id),
-        timestamp=datetime.now(UTC),
-    )
-    return envelope.model_dump(mode="json")
 
 
 class AdminService:
@@ -160,85 +145,28 @@ class AdminService:
         source_ip: str | None,
     ) -> MoneyMovementResult:
         """Post a compensating REVERSAL transaction & journal leaving originals untouched."""
-        claim = await IdempotencyService.claim_or_replay(
+
+        async def _post(session: AsyncSession, idem_record_id: UUID) -> ReversalResponse:
+            return await cls._post_reversal_tx(
+                session,
+                admin=admin,
+                transaction_id=transaction_id,
+                reason=reason,
+                idem_record_id=idem_record_id,
+                request_id=request_id,
+                source_ip=source_ip,
+            )
+
+        return await run_idempotent_with_retry(
             session_factory,
             user_id=admin.id,
             idempotency_key=idempotency_key,
             request_hash=request_hash,
+            request_id=request_id,
+            posting_fn=_post,
+            db_error_message="Reversal failed due to a database error.",
+            unexpected_error_message="An unexpected error occurred during reversal.",
         )
-        if not claim.claimed:
-            return MoneyMovementResult(
-                status_code=claim.status_code or status.HTTP_201_CREATED,
-                body=claim.response_body or {},
-                replayed=True,
-            )
-
-        last_db_error: DBAPIError | None = None
-        for attempt in range(MAX_RETRY_ATTEMPTS):
-            try:
-                async with session_factory() as session:
-                    resp = await cls._post_reversal_tx(
-                        session,
-                        admin=admin,
-                        transaction_id=transaction_id,
-                        reason=reason,
-                        idem_record_id=claim.record_id,
-                        request_id=request_id,
-                        source_ip=source_ip,
-                    )
-                    return MoneyMovementResult(
-                        status_code=status.HTTP_201_CREATED,
-                        body=resp.model_dump(mode="json"),
-                        replayed=False,
-                    )
-            except DBAPIError as exc:
-                if _is_retryable_db_error(exc) and attempt < MAX_RETRY_ATTEMPTS - 1:
-                    last_db_error = exc
-                    await asyncio.sleep(RETRY_BACKOFF_SECONDS[attempt])
-                    continue
-                err_body = _error_snapshot(
-                    AppError(
-                        code=ErrorCode.INTERNAL_SERVER_ERROR,
-                        message="Reversal failed due to a database error.",
-                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    ),
-                    request_id,
-                )
-                await IdempotencyService.mark_failed(
-                    session_factory,
-                    record_id=claim.record_id,
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    response_body=err_body,
-                )
-                raise
-            except AppError as exc:
-                await IdempotencyService.mark_failed(
-                    session_factory,
-                    record_id=claim.record_id,
-                    status_code=exc.status_code,
-                    response_body=_error_snapshot(exc, request_id),
-                )
-                raise
-            except Exception:
-                err_body = _error_snapshot(
-                    AppError(
-                        code=ErrorCode.INTERNAL_SERVER_ERROR,
-                        message="An unexpected error occurred during reversal.",
-                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    ),
-                    request_id,
-                )
-                await IdempotencyService.mark_failed(
-                    session_factory,
-                    record_id=claim.record_id,
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    response_body=err_body,
-                )
-                raise
-
-        if last_db_error is not None:
-            raise last_db_error
-        raise RuntimeError("Unreachable retry loop exit.")
 
     @staticmethod
     async def _post_reversal_tx(
@@ -340,20 +268,24 @@ class AdminService:
                         status_code=status.HTTP_409_CONFLICT,
                         details={"account_id": str(acc.id)},
                     )
-                if flipped_side == LedgerSide.DEBIT and acc.ledger_balance < line.amount:
-                    raise AppError(
-                        code=ErrorCode.INSUFFICIENT_FUNDS,
-                        message=(
-                            "Reversal rejected: account lacks sufficient funds to debit back."
-                        ),
-                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                        details={
-                            "account_id": str(acc.id),
-                            "available_balance": format_monetary_amount(acc.ledger_balance, ccy),
-                            "requested_amount": format_monetary_amount(line.amount, ccy),
-                            "currency_code": ccy.value,
-                        },
-                    )
+                if flipped_side == LedgerSide.DEBIT:
+                    held = await AccountHoldService.compute_held_balance(session, acc.id)
+                    available = acc.ledger_balance - held
+                    if available < line.amount:
+                        raise AppError(
+                            code=ErrorCode.INSUFFICIENT_FUNDS,
+                            message=(
+                                "Reversal rejected: account lacks sufficient available balance "
+                                "to debit back."
+                            ),
+                            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            details={
+                                "account_id": str(acc.id),
+                                "available_balance": format_monetary_amount(available, ccy),
+                                "requested_amount": format_monetary_amount(line.amount, ccy),
+                                "currency_code": ccy.value,
+                            },
+                        )
 
             mirrored_lines.append(
                 PostingLine(
@@ -367,13 +299,23 @@ class AdminService:
 
         # 5. Create REVERSAL transaction & post compensating journal atomically
         now = datetime.now(UTC)
+        is_fx_reversal = (
+            orig.destination_amount is not None and orig.destination_currency_code is not None
+        )
         reversal_txn = Transaction(
             type=TransactionType.REVERSAL.value,
             status=TransactionStatus.COMPLETED.value,
             source_account_id=orig.destination_account_id,
             destination_account_id=orig.source_account_id,
-            amount=orig.amount,
-            currency_code=orig.currency_code,
+            amount=orig.destination_amount
+            if is_fx_reversal and orig.destination_amount is not None
+            else orig.amount,
+            currency_code=orig.destination_currency_code
+            if is_fx_reversal and orig.destination_currency_code is not None
+            else orig.currency_code,
+            destination_amount=orig.amount if is_fx_reversal else None,
+            destination_currency_code=orig.currency_code if is_fx_reversal else None,
+            exchange_rate_applied=orig.exchange_rate_applied if is_fx_reversal else None,
             category=orig.category,
             reversed_transaction_id=orig.id,
             initiated_by_user_id=admin.id,
@@ -420,7 +362,8 @@ class AdminService:
                 "original_transaction_id": str(orig.id),
                 "reversal_transaction_id": str(reversal_txn.id),
                 "amount": response.reversal_transaction.amount,
-                "currency_code": orig.currency_code,
+                "currency_code": response.reversal_transaction.currency_code.value,
+                "original_currency_code": orig.currency_code,
                 "reason": reason,
             },
         )
@@ -511,7 +454,7 @@ class AdminService:
 
     @staticmethod
     async def trigger_reconciliation(
-        session: AsyncSession,
+        session_factory: async_sessionmaker[AsyncSession],
         *,
         triggered_by_user: User | None,
         run_type: ReconciliationRunType,
@@ -519,42 +462,47 @@ class AdminService:
         source_ip: str | None,
     ) -> ReconciliationRun:
         started_at = datetime.now(UTC)
-        report = await LedgerPostingService.verify_ledger_invariants(session)
+        async with session_factory() as read_session:
+            await read_session.execute(
+                text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            )
+            report = await LedgerPostingService.verify_ledger_invariants(read_session)
         completed_at = datetime.now(UTC)
 
         run_status = (
             ReconciliationStatus.PASSED if report.passed else ReconciliationStatus.DISCREPANCY
         )
-        run = ReconciliationRun(
-            triggered_by_user_id=triggered_by_user.id if triggered_by_user else None,
-            run_type=run_type.value,
-            status=run_status.value,
-            checks_summary=report.checks_summary,
-            discrepancies=report.discrepancies if report.discrepancies else None,
-            started_at=started_at,
-            completed_at=completed_at,
-        )
-        session.add(run)
-        await session.flush()
+        async with session_factory() as session:
+            run = ReconciliationRun(
+                triggered_by_user_id=triggered_by_user.id if triggered_by_user else None,
+                run_type=run_type.value,
+                status=run_status.value,
+                checks_summary=report.checks_summary,
+                discrepancies=report.discrepancies if report.discrepancies else None,
+                started_at=started_at,
+                completed_at=completed_at,
+            )
+            session.add(run)
+            await session.flush()
 
-        await AuditService.log_event(
-            session,
-            actor_id=triggered_by_user.id if triggered_by_user else None,
-            actor_role=triggered_by_user.role if triggered_by_user else "SYSTEM",
-            action="RECONCILIATION_RUN",
-            target_type="reconciliation_run",
-            target_id=str(run.id),
-            result=AuditResult.SUCCESS if report.passed else AuditResult.FAILURE,
-            request_id=request_id,
-            source_ip=source_ip,
-            details={
-                "run_type": run_type.value,
-                "status": run_status.value,
-                "discrepancy_count": len(report.discrepancies),
-            },
-        )
-        await session.commit()
-        return run
+            await AuditService.log_event(
+                session,
+                actor_id=triggered_by_user.id if triggered_by_user else None,
+                actor_role=triggered_by_user.role if triggered_by_user else "SYSTEM",
+                action="RECONCILIATION_RUN",
+                target_type="reconciliation_run",
+                target_id=str(run.id),
+                result=AuditResult.SUCCESS if report.passed else AuditResult.FAILURE,
+                request_id=request_id,
+                source_ip=source_ip,
+                details={
+                    "run_type": run_type.value,
+                    "status": run_status.value,
+                    "discrepancy_count": len(report.discrepancies),
+                },
+            )
+            await session.commit()
+            return run
 
     @staticmethod
     async def list_reconciliations(
@@ -654,4 +602,36 @@ class AdminService:
         return PaginatedAuditLogs(
             items=[AuditLogEntry.from_orm_audit(entry) for entry in page_rows],
             pagination=PaginationMeta(limit=limit, next_cursor=next_cursor, has_more=has_more),
+        )
+
+    @staticmethod
+    async def list_accounts(
+        session: AsyncSession,
+        *,
+        account_number: str | None = None,
+        limit: int = 50,
+    ) -> AccountListResponse:
+        stmt = select(Account)
+        if account_number is not None and account_number.strip():
+            stmt = stmt.where(Account.account_number.ilike(f"%{account_number.strip()}%"))
+        stmt = stmt.order_by(Account.created_at.desc()).limit(limit)
+        accounts = list((await session.execute(stmt)).scalars().all())
+        held_by_account = await AccountHoldService.compute_held_balances(
+            session, [acc.id for acc in accounts]
+        )
+        totals_raw: dict[CurrencyCode, Decimal] = defaultdict(lambda: Decimal("0"))
+        for acc in accounts:
+            totals_raw[CurrencyCode(acc.currency_code)] += acc.ledger_balance
+        totals_by_currency = {
+            ccy.value: format_monetary_amount(total, ccy) for ccy, total in totals_raw.items()
+        }
+        return AccountListResponse(
+            accounts=[
+                AccountResponse.from_orm_account(
+                    acc, held_balance=held_by_account.get(acc.id, Decimal("0"))
+                )
+                for acc in accounts
+            ],
+            totals_by_currency=totals_by_currency,
+            simulated=True,
         )

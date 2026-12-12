@@ -48,13 +48,25 @@ async def close_redis_client() -> None:
 class InProcessRateLimiter:
     """Sliding-window in-process fallback used when Redis is unavailable."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_buckets: int = 10_000) -> None:
         self._buckets: dict[str, deque[float]] = defaultdict(deque)
+        self._max_buckets = max_buckets
+
+    def _evict_expired(self, cutoff: float) -> None:
+        stale_keys = [k for k, q in self._buckets.items() if not q or q[-1] <= cutoff]
+        for k in stale_keys:
+            del self._buckets[k]
+        while len(self._buckets) >= self._max_buckets:
+            oldest_key = next(iter(self._buckets))
+            del self._buckets[oldest_key]
 
     def check(self, key: str, limit: int, window_seconds: int) -> tuple[bool, int, int]:
         """Return (allowed, remaining, reset_epoch_seconds)."""
         now = time.time()
         cutoff = now - window_seconds
+        if key not in self._buckets and len(self._buckets) >= self._max_buckets:
+            self._evict_expired(cutoff)
+
         bucket = self._buckets[key]
         while bucket and bucket[0] <= cutoff:
             bucket.popleft()

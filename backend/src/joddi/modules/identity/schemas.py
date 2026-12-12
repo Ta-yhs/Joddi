@@ -7,9 +7,10 @@ from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
-from joddi.core.enums import LanguageCode, UserRole, UserStatus
+from joddi.core.enums import CurrencyCode, LanguageCode, UserRole, UserStatus
+from joddi.core.money import parse_monetary_amount
 
 
 def _validate_iana_timezone(value: str) -> str:
@@ -66,6 +67,9 @@ class UserResponse(BaseModel):
     preferred_language: LanguageCode
     timezone: str
     status: UserStatus
+    totp_enabled: bool = False
+    email_verified: bool = False
+    email_verified_at: datetime | None = None
     created_at: datetime
 
 
@@ -120,3 +124,85 @@ class UpdateUserRequest(BaseModel):
         if v is None:
             return None
         return _validate_iana_timezone(v)
+
+
+class MfaStatusResponse(BaseModel):
+    totp_enabled: bool
+    totp_verified_at: datetime | None = None
+    backup_codes_remaining: int
+    step_up_enabled: bool
+    thresholds_by_currency: dict[str, str]
+
+
+class MfaTotpSetupResponse(BaseModel):
+    secret: str
+    otpauth_uri: str
+    issuer: str
+    account_name: str
+
+
+class MfaTotpVerifyRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=16)
+
+
+class MfaTotpVerifyResponse(BaseModel):
+    enabled: Literal[True] = True
+    backup_codes: list[str]
+
+
+class MfaTotpDisableRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+    code: str = Field(min_length=6, max_length=16)
+
+
+class MfaStepUpRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=16)
+    action: Literal["TRANSFER", "WITHDRAWAL", "SCHEDULED_TRANSFER"]
+    amount: str
+    currency_code: CurrencyCode
+
+    @model_validator(mode="after")
+    def validate_amount_precision(self) -> MfaStepUpRequest:
+        parse_monetary_amount(self.amount, self.currency_code)
+        return self
+
+
+class MfaStepUpResponse(BaseModel):
+    step_up_token: str
+    expires_in: int
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+
+
+class VerifyEmailResponse(BaseModel):
+    verified: Literal[True] = True
+    email: EmailStr
+
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
+
+    @field_validator("email", mode="after")
+    @classmethod
+    def normalize_email(cls, v: EmailStr) -> str:
+        return str(v).strip().lower()
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+    @field_validator("email", mode="after")
+    @classmethod
+    def normalize_email(cls, v: EmailStr) -> str:
+        return str(v).strip().lower()
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+    new_password: str = Field(min_length=12, max_length=128)
+
+
+class MessageResponse(BaseModel):
+    message: str

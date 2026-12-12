@@ -25,6 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import joddi.core.models  # noqa: F401
+from joddi.core.config import get_settings
 from joddi.core.database import dispose_engine, get_session_factory
 from joddi.core.enums import (
     AccountStatus,
@@ -354,6 +355,9 @@ async def _print_summary(session: AsyncSession) -> None:
 
 async def seed_demo() -> int:
     """Seed deterministic demo data idempotently and verify ledger invariants I-1..I-3."""
+    if get_settings().app_env == "production":
+        print("Refusing to run demo seed script when APP_ENV=production.", file=sys.stderr)
+        return 1
     session_factory = get_session_factory()
     rng = random.Random(SEED_VALUE)  # noqa: S311
 
@@ -391,6 +395,7 @@ async def seed_demo() -> int:
                 preferred_language=LanguageCode.EN.value,
                 timezone="Asia/Vientiane",
                 status=UserStatus.ACTIVE.value,
+                email_verified_at=now,
             )
             nattapong = User(
                 email=DEMO_PEER_EMAIL,
@@ -400,6 +405,7 @@ async def seed_demo() -> int:
                 preferred_language=LanguageCode.TH.value,
                 timezone="Asia/Vientiane",
                 status=UserStatus.ACTIVE.value,
+                email_verified_at=now,
             )
             admin = User(
                 email=DEMO_ADMIN_EMAIL,
@@ -409,6 +415,7 @@ async def seed_demo() -> int:
                 preferred_language=LanguageCode.EN.value,
                 timezone="Asia/Vientiane",
                 status=UserStatus.ACTIVE.value,
+                email_verified_at=now,
             )
             session.add_all([somchai, nattapong, admin])
             await session.flush()

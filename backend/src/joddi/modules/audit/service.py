@@ -21,6 +21,9 @@ _SENSITIVE_KEY_FRAGMENTS = (
     "api_key",
     "apikey",
     "csrf",
+    "backup_code",
+    "mfa_code",
+    "totp_code",
 )
 
 _ACCOUNT_NUMBER_KEYS = frozenset(

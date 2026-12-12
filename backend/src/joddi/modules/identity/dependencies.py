@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ipaddress
 import secrets
 from collections.abc import Callable, Coroutine
 from typing import Any
@@ -16,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from joddi.core.database import get_db_session
 from joddi.core.enums import AuditResult, UserRole, UserStatus
 from joddi.core.errors import AppError, ErrorCode
+from joddi.core.rate_limit import extract_client_ip
 from joddi.core.security import decode_access_token
 from joddi.modules.audit.service import AuditService
 from joddi.modules.identity.models import User
@@ -58,16 +58,7 @@ def get_request_id(request: Request) -> UUID:
 
 def get_client_ip(request: Request) -> str | None:
     """Return validated IP address string for PostgreSQL INET column, or None."""
-    forwarded = request.headers.get("X-Forwarded-For")
-    candidate = forwarded.split(",")[0].strip() if forwarded else None
-    if not candidate and request.client:
-        candidate = request.client.host
-    if not candidate:
-        return None
-    try:
-        return str(ipaddress.ip_address(candidate))
-    except ValueError:
-        return None
+    return extract_client_ip(request)
 
 
 async def verify_csrf(
@@ -162,6 +153,30 @@ async def get_current_user(
         )
 
     return user
+
+
+async def get_optional_current_user(
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+) -> User | None:
+    """Best-effort user resolution for logout when the short-lived access JWT has expired."""
+    auth_header = request.headers.get("Authorization")
+    raw_token = (
+        extract_bearer_token(request)
+        if auth_header is not None
+        else request.cookies.get(ACCESS_TOKEN_COOKIE)
+    )
+    if not raw_token:
+        return None
+
+    try:
+        claims = decode_access_token(raw_token)
+        user_id = UUID(str(claims["sub"]))
+    except (jwt.PyJWTError, KeyError, ValueError):
+        return None
+
+    result = await session.execute(select(User).where(User.id == user_id))
+    return result.scalar_one_or_none()
 
 
 def require_role(

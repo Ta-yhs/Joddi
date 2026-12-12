@@ -16,7 +16,7 @@ from joddi.core.enums import (
     TransactionStatus,
     TransactionType,
 )
-from joddi.core.rate_limit import rate_limit_dependency
+from joddi.core.rate_limit import enforce_rate_limit, rate_limit_dependency
 from joddi.modules.identity.dependencies import (
     get_client_ip,
     get_request_id,
@@ -24,7 +24,11 @@ from joddi.modules.identity.dependencies import (
     verify_csrf,
 )
 from joddi.modules.identity.models import User
-from joddi.modules.transactions.idempotency import compute_request_hash, parse_idempotency_key
+from joddi.modules.transactions.idempotency import (
+    MoneyMovementResult,
+    compute_request_hash,
+    parse_idempotency_key,
+)
 from joddi.modules.transactions.schemas import (
     DepositRequest,
     PaginatedTransactions,
@@ -33,7 +37,7 @@ from joddi.modules.transactions.schemas import (
     TransferRequest,
     WithdrawalRequest,
 )
-from joddi.modules.transactions.service import MoneyMovementResult, TransactionService
+from joddi.modules.transactions.service import TransactionService
 
 transactions_router = APIRouter(prefix="/api/v1/transactions", tags=["Transactions"])
 
@@ -90,10 +94,21 @@ async def create_withdrawal(
     payload: WithdrawalRequest,
     request: Request,
     idempotency_key_raw: str | None = Header(default=None, alias="Idempotency-Key"),
+    x_step_up_token: str | None = Header(default=None, alias="X-Step-Up-Token"),
+    x_mfa_code: str | None = Header(default=None, alias="X-MFA-Code"),
     current_user: User = Depends(require_customer),
     session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
 ) -> JSONResponse:
     idem_key = parse_idempotency_key(idempotency_key_raw)
+    if x_mfa_code and x_mfa_code.strip():
+        await enforce_rate_limit(
+            request,
+            None,
+            scope="auth:mfa:inline",
+            subject=str(current_user.id),
+            limit=5,
+            window_seconds=300,
+        )
     req_hash = compute_request_hash(
         request.method, request.url.path, payload.model_dump(mode="json")
     )
@@ -105,6 +120,8 @@ async def create_withdrawal(
         request_hash=req_hash,
         request_id=get_request_id(request),
         source_ip=get_client_ip(request),
+        step_up_token=x_step_up_token,
+        mfa_code=x_mfa_code,
     )
     return _to_json_response(result)
 
@@ -123,10 +140,21 @@ async def create_transfer(
     payload: TransferRequest,
     request: Request,
     idempotency_key_raw: str | None = Header(default=None, alias="Idempotency-Key"),
+    x_step_up_token: str | None = Header(default=None, alias="X-Step-Up-Token"),
+    x_mfa_code: str | None = Header(default=None, alias="X-MFA-Code"),
     current_user: User = Depends(require_customer),
     session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
 ) -> JSONResponse:
     idem_key = parse_idempotency_key(idempotency_key_raw)
+    if x_mfa_code and x_mfa_code.strip():
+        await enforce_rate_limit(
+            request,
+            None,
+            scope="auth:mfa:inline",
+            subject=str(current_user.id),
+            limit=5,
+            window_seconds=300,
+        )
     req_hash = compute_request_hash(
         request.method, request.url.path, payload.model_dump(mode="json")
     )
@@ -138,6 +166,8 @@ async def create_transfer(
         request_hash=req_hash,
         request_id=get_request_id(request),
         source_ip=get_client_ip(request),
+        step_up_token=x_step_up_token,
+        mfa_code=x_mfa_code,
     )
     return _to_json_response(result)
 

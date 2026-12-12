@@ -68,6 +68,10 @@ class OpenAICompatibleProvider:
             timeout=timeout,
         )
 
+    async def aclose(self) -> None:
+        """Close the underlying AsyncOpenAI HTTP transport pool."""
+        await self._client.close()
+
     async def complete(
         self,
         messages: list[ChatMessage],
@@ -114,7 +118,13 @@ class OpenAICompatibleProvider:
         if choice.tool_calls:
             for tc in choice.tool_calls:
                 raw_args = tc.function.arguments or "{}"
-                args_dict = json.loads(raw_args) if isinstance(raw_args, str) else {}
+                if isinstance(raw_args, str):
+                    try:
+                        args_dict: Any = json.loads(raw_args)
+                    except json.JSONDecodeError:
+                        args_dict = {"__malformed_json__": raw_args[:200]}
+                else:
+                    args_dict = {}
                 tc_dumped = tc.model_dump(exclude_none=True)
                 raw_extra = tc_dumped.get("extra_content")
                 extra_content = raw_extra if isinstance(raw_extra, dict) else None
@@ -393,9 +403,11 @@ class MockAIProvider:
         return "\n".join(sections)
 
 
-def get_ai_provider(settings: Settings | None = None) -> AIProvider:
-    """Instantiate configured AI provider (DeepSeek, Gemini, or Mock)."""
-    cfg = settings or get_settings()
+_cached_default_provider: AIProvider | None = None
+_cached_default_key: tuple[str, str, str, str, float] | None = None
+
+
+def _build_ai_provider(cfg: Settings) -> AIProvider:
     if cfg.ai_provider == "deepseek":
         if not cfg.ai_api_key:
             raise ValueError("AI_API_KEY must be set when AI_PROVIDER=deepseek")
@@ -447,3 +459,32 @@ def get_ai_provider(settings: Settings | None = None) -> AIProvider:
             timeout=cfg.ai_timeout_seconds,
         )
     return MockAIProvider()
+
+
+def get_ai_provider(settings: Settings | None = None) -> AIProvider:
+    """Instantiate or return cached AI provider (DeepSeek, Gemini, NVIDIA, or Mock)."""
+    global _cached_default_provider, _cached_default_key
+    if settings is not None:
+        return _build_ai_provider(settings)
+
+    cfg = get_settings()
+    cache_key = (
+        cfg.ai_provider,
+        cfg.ai_api_key,
+        cfg.ai_base_url,
+        cfg.ai_model,
+        cfg.ai_timeout_seconds,
+    )
+    if _cached_default_provider is None or _cached_default_key != cache_key:
+        _cached_default_provider = _build_ai_provider(cfg)
+        _cached_default_key = cache_key
+    return _cached_default_provider
+
+
+async def close_ai_provider() -> None:
+    """Close and clear the cached default AI provider during application shutdown."""
+    global _cached_default_provider, _cached_default_key
+    if isinstance(_cached_default_provider, OpenAICompatibleProvider):
+        await _cached_default_provider.aclose()
+    _cached_default_provider = None
+    _cached_default_key = None

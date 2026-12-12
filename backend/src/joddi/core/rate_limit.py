@@ -2,14 +2,67 @@
 
 from __future__ import annotations
 
+import ipaddress
 import time
 from collections.abc import Callable, Coroutine
 from typing import Any
 
 from fastapi import Request, Response, status
 
+from joddi.core.config import get_settings
 from joddi.core.errors import AppError, ErrorCode
 from joddi.core.redis import fallback_rate_limiter, get_redis_client
+
+type IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+def _parse_trusted_networks(entries: list[str]) -> tuple[IPNetwork, ...]:
+    networks: list[IPNetwork] = []
+    for raw in entries:
+        cleaned = raw.strip()
+        if not cleaned:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(cleaned, strict=False))
+        except ValueError:
+            continue
+    return tuple(networks)
+
+
+def _is_trusted_proxy(
+    addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    trusted_networks: tuple[IPNetwork, ...],
+) -> bool:
+    return any(addr in net for net in trusted_networks)
+
+
+def extract_client_ip(request: Request) -> str | None:
+    """Return validated client IP, honoring X-Forwarded-For only from trusted proxies."""
+    peer_host = request.client.host if request.client and request.client.host else None
+    if not peer_host:
+        return None
+    try:
+        peer_ip = ipaddress.ip_address(peer_host)
+    except ValueError:
+        return None
+
+    trusted_networks = _parse_trusted_networks(get_settings().trusted_proxy_ips)
+    if trusted_networks and _is_trusted_proxy(peer_ip, trusted_networks):
+        forwarded = request.headers.get("X-Forwarded-For")
+        if forwarded:
+            # Walk right-to-left skipping trusted proxies to prevent leftmost-header spoofing.
+            for part in reversed(forwarded.split(",")):
+                candidate = part.strip()
+                if not candidate:
+                    continue
+                try:
+                    cand_ip = ipaddress.ip_address(candidate)
+                except ValueError:
+                    break
+                if not _is_trusted_proxy(cand_ip, trusted_networks):
+                    return str(cand_ip)
+
+    return str(peer_ip)
 
 
 async def check_rate_limit(
@@ -44,13 +97,41 @@ def reset_fallback_rate_limiter() -> None:
     fallback_rate_limiter._buckets.clear()
 
 
-def _extract_client_key(request: Request) -> str:
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    if request.client and request.client.host:
-        return request.client.host
-    return "unknown"
+async def enforce_rate_limit(
+    request: Request,
+    response: Response | None,
+    *,
+    scope: str,
+    subject: str,
+    limit: int,
+    window_seconds: int = 60,
+) -> None:
+    """Enforce a rate limit bucket and attach X-RateLimit-* headers."""
+    bucket_key = f"rl:{scope}:{subject}"
+    allowed, remaining, reset_epoch = await check_rate_limit(
+        bucket_key,
+        limit=limit,
+        window_seconds=window_seconds,
+    )
+
+    headers = {
+        "X-RateLimit-Limit": str(limit),
+        "X-RateLimit-Remaining": str(remaining),
+        "X-RateLimit-Reset": str(reset_epoch),
+    }
+    request.state.rate_limit_headers = headers
+    if response is not None:
+        for header_name, header_val in headers.items():
+            response.headers[header_name] = header_val
+
+    if not allowed:
+        retry_after = max(1, reset_epoch - int(time.time()))
+        raise AppError(
+            code=ErrorCode.RATE_LIMIT_EXCEEDED,
+            message="Too many requests. Please retry later.",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={**headers, "Retry-After": str(retry_after)},
+        )
 
 
 def rate_limit_dependency(
@@ -59,33 +140,17 @@ def rate_limit_dependency(
     limit: int,
     window_seconds: int = 60,
 ) -> Callable[[Request, Response], Coroutine[Any, Any, None]]:
-    """FastAPI dependency enforcing rate limits and emitting X-RateLimit-* response headers."""
+    """FastAPI dependency enforcing per-IP rate limits and emitting X-RateLimit-* headers."""
 
     async def _dependency(request: Request, response: Response) -> None:
-        client_id = _extract_client_key(request)
-        bucket_key = f"rl:{scope}:{client_id}"
-        allowed, remaining, reset_epoch = await check_rate_limit(
-            bucket_key,
+        client_id = extract_client_ip(request) or "unknown"
+        await enforce_rate_limit(
+            request,
+            response,
+            scope=scope,
+            subject=client_id,
             limit=limit,
             window_seconds=window_seconds,
         )
-
-        headers = {
-            "X-RateLimit-Limit": str(limit),
-            "X-RateLimit-Remaining": str(remaining),
-            "X-RateLimit-Reset": str(reset_epoch),
-        }
-        request.state.rate_limit_headers = headers
-        for header_name, header_val in headers.items():
-            response.headers[header_name] = header_val
-
-        if not allowed:
-            retry_after = max(1, reset_epoch - int(time.time()))
-            raise AppError(
-                code=ErrorCode.RATE_LIMIT_EXCEEDED,
-                message="Too many requests. Please retry later.",
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                headers={**headers, "Retry-After": str(retry_after)},
-            )
 
     return _dependency

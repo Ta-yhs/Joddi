@@ -37,6 +37,8 @@ def decode_cursor(cursor: str) -> tuple[datetime, UUID]:
         if not isinstance(parsed, dict):
             raise ValueError("Cursor payload must be an object.")
         created_at = datetime.fromisoformat(str(parsed["created_at"]))
+        if created_at.tzinfo is None:
+            raise ValueError("Cursor timestamp must include timezone offset.")
         item_id = UUID(str(parsed["id"]))
         return created_at, item_id
     except Exception as exc:

@@ -535,3 +535,18 @@ async def test_deleting_ai_conversation_cascades_messages_but_preserves_tool_cal
     assert preserved.conversation_id is None
     assert preserved.message_id is None
     assert preserved.user_id == user_id
+
+
+async def test_joddi_app_privilege_hardening_enforced(app_db_session: AsyncSession) -> None:
+    """Migration 0008: joddi_app cannot mutate gl_accounts, alembic_version, or delete core rows."""
+    for stmt in (
+        "UPDATE gl_accounts SET name = 'Tampered' WHERE code = '1000-THB'",
+        "DELETE FROM gl_accounts WHERE code = '1000-THB'",
+        "UPDATE alembic_version SET version_num = '0001_bad'",
+        "DELETE FROM transactions",
+        "DELETE FROM accounts",
+        "DELETE FROM reconciliation_runs",
+    ):
+        with pytest.raises((DBAPIError, ProgrammingError)):
+            await app_db_session.execute(text(stmt))
+        await app_db_session.rollback()

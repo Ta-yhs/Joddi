@@ -47,6 +47,7 @@ class WithdrawalRequest(_MoneyMovementRequest):
 class TransferRequest(_MoneyMovementRequest):
     source_account_id: UUID
     destination_account_number: str = Field(min_length=6, max_length=32)
+    expected_rate: str | None = Field(default=None, max_length=32)
 
 
 class TransactionResponse(BaseModel):
@@ -57,6 +58,9 @@ class TransactionResponse(BaseModel):
     destination_account_id: UUID | None = None
     amount: str
     currency_code: CurrencyCode
+    destination_amount: str | None = None
+    destination_currency_code: CurrencyCode | None = None
+    exchange_rate_applied: str | None = None
     category: TransactionCategory
     memo: str | None = None
     reversed_transaction_id: UUID | None = None
@@ -69,6 +73,21 @@ class TransactionResponse(BaseModel):
     @classmethod
     def from_orm_transaction(cls, txn: Transaction) -> TransactionResponse:
         ccy = CurrencyCode(txn.currency_code)
+        dest_ccy = (
+            CurrencyCode(txn.destination_currency_code)
+            if txn.destination_currency_code is not None
+            else None
+        )
+        dest_amt = (
+            format_monetary_amount(txn.destination_amount, dest_ccy)
+            if txn.destination_amount is not None and dest_ccy is not None
+            else None
+        )
+        rate_str = (
+            format(txn.exchange_rate_applied.normalize(), "f")
+            if txn.exchange_rate_applied is not None
+            else None
+        )
         return cls(
             id=txn.id,
             type=TransactionType(txn.type),
@@ -77,6 +96,9 @@ class TransactionResponse(BaseModel):
             destination_account_id=txn.destination_account_id,
             amount=format_monetary_amount(txn.amount, ccy),
             currency_code=ccy,
+            destination_amount=dest_amt,
+            destination_currency_code=dest_ccy,
+            exchange_rate_applied=rate_str,
             category=TransactionCategory(txn.category),
             memo=txn.memo,
             reversed_transaction_id=txn.reversed_transaction_id,

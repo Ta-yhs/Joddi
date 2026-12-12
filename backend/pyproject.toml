@@ -14,22 +14,21 @@ dependencies = [
     "fastapi>=0.115.0",
     "httpx>=0.28.0",
     "openai>=1.60.0",
-    "pandas>=2.2.3",
     "pydantic[email]>=2.10.0",
     "pydantic-settings>=2.7.0",
     "pyjwt>=2.10.0",
-    "python-multipart>=0.0.20",
     "pyyaml>=6.0.2",
     "redis>=5.2.0",
     "sqlalchemy[asyncio]>=2.0.36",
+    "tzdata>=2024.1; sys_platform == 'win32'",
     "uvicorn[standard]>=0.34.0",
+    "cryptography>=51.0.1",
 ]
 
 [dependency-groups]
 dev = [
     "hypothesis>=6.124.0",
     "mypy>=1.14.0",
-    "pandas-stubs>=2.2.3.241126",
     "pytest>=8.3.4",
     "pytest-asyncio>=0.25.0",
     "pytest-cov>=6.0.0",

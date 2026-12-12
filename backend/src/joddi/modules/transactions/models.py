@@ -33,7 +33,7 @@ class Transaction(Base):
     __tablename__ = "transactions"
     __table_args__ = (
         CheckConstraint(
-            "type IN ('DEPOSIT', 'WITHDRAWAL', 'TRANSFER', 'REVERSAL')",
+            "type IN ('DEPOSIT', 'WITHDRAWAL', 'TRANSFER', 'REVERSAL', 'FEE', 'INTEREST')",
             name="transactions_type_valid",
         ),
         CheckConstraint(
@@ -56,6 +56,15 @@ class Transaction(Base):
             "reversed_transaction_id IS NULL OR reversed_transaction_id <> id",
             name="transactions_no_self_reversal",
         ),
+        CheckConstraint(
+            "destination_amount IS NULL OR destination_amount > 0",
+            name="transactions_destination_amount_positive",
+        ),
+        CheckConstraint(
+            "destination_currency_code IS NULL OR "
+            "destination_currency_code IN ('LAK', 'USD', 'THB')",
+            name="transactions_destination_currency_valid",
+        ),
         Index(
             "ix_transactions_source_created",
             "source_account_id",
@@ -72,6 +81,12 @@ class Transaction(Base):
             text("id DESC"),
         ),
         Index("ix_transactions_initiated_by", "initiated_by_user_id"),
+        Index(
+            "ix_transactions_source_completed_daily",
+            "source_account_id",
+            text("completed_at DESC"),
+            postgresql_where=text("status = 'COMPLETED' AND type IN ('WITHDRAWAL', 'TRANSFER')"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -90,6 +105,14 @@ class Transaction(Base):
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
     currency_code: Mapped[str] = mapped_column(String(3), nullable=False)
+    destination_amount: Mapped[Decimal | None] = mapped_column(Numeric(19, 4), nullable=True)
+    destination_currency_code: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    exchange_rate_applied: Mapped[Decimal | None] = mapped_column(Numeric(19, 8), nullable=True)
+    exchange_rate_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("exchange_rates.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
     category: Mapped[str] = mapped_column(String(20), nullable=False)
     reversed_transaction_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -23,19 +24,31 @@ class AccountResponse(BaseModel):
     currency_code: CurrencyCode
     status: AccountStatus
     ledger_balance: str
+    held_balance: str
+    available_balance: str
+    annual_interest_rate_bps: int = 150
     simulated: Literal[True] = True
     created_at: datetime
     closed_at: datetime | None = None
 
     @classmethod
-    def from_orm_account(cls, account: Account) -> AccountResponse:
+    def from_orm_account(
+        cls,
+        account: Account,
+        *,
+        held_balance: Decimal = Decimal("0"),
+    ) -> AccountResponse:
         ccy = CurrencyCode(account.currency_code)
+        available = max(Decimal("0"), account.ledger_balance - held_balance)
         return cls(
             id=account.id,
             account_number=account.account_number,
             currency_code=ccy,
             status=AccountStatus(account.status),
             ledger_balance=format_monetary_amount(account.ledger_balance, ccy),
+            held_balance=format_monetary_amount(held_balance, ccy),
+            available_balance=format_monetary_amount(available, ccy),
+            annual_interest_rate_bps=account.annual_interest_rate_bps,
             simulated=True,
             created_at=account.created_at,
             closed_at=account.closed_at,

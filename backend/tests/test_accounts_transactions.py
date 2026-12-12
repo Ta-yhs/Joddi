@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 from httpx import ASGITransport, AsyncClient
@@ -12,13 +14,15 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from joddi.core.database import get_db_session, get_db_session_factory
-from joddi.core.enums import AccountStatus, AuditResult
+from joddi.core.enums import AccountStatus, AuditResult, IdempotencyStatus
 from joddi.main import create_app
 from joddi.modules.accounts.models import Account
 from joddi.modules.accounts.service import verify_luhn_check_digit
 from joddi.modules.audit.models import AuditLog
 from joddi.modules.identity.dependencies import CSRF_COOKIE, CSRF_HEADER
 from joddi.modules.ledger.models import JournalEntry, LedgerEntry
+from joddi.modules.transactions.idempotency import compute_request_hash
+from joddi.modules.transactions.models import IdempotencyKey
 
 
 @asynccontextmanager
@@ -290,20 +294,20 @@ async def test_deposit_withdrawal_transfer_ledger_and_pagination(
         detail_b = (await client_b.get(f"/api/v1/accounts/{acc_b['id']}")).json()
         assert detail_b["ledger_balance"] == "850.25"
 
-        # Cross-currency transfer rejected (CUR-1)
-        cross_ccy = await client_a.post(
+        # Requesting wrong source currency is rejected (CUR-1)
+        wrong_ccy = await client_a.post(
             "/api/v1/transactions/transfers",
             json={
                 "source_account_id": acc_a_lak["id"],
                 "destination_account_number": acc_b["account_number"],
-                "amount": "1000",
-                "currency_code": "LAK",
+                "amount": "100.00",
+                "currency_code": "THB",
                 "category": "TRANSFER",
             },
             headers=_money_headers(csrf_a),
         )
-        assert cross_ccy.status_code == 422
-        assert cross_ccy.json()["error"]["code"] == "CURRENCY_MISMATCH"
+        assert wrong_ccy.status_code == 422
+        assert wrong_ccy.json()["error"]["code"] == "CURRENCY_MISMATCH"
 
         # Same-account transfer rejected
         same_acc = await client_a.post(
@@ -559,3 +563,189 @@ async def test_cross_customer_idor_blocked_and_audited(
             .all()
         )
         assert len(denials) >= 7
+
+
+async def test_daily_outgoing_and_simulated_deposit_limits_enforced(
+    test_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with _make_customer_client(test_session_factory, display_name="Limits User") as (
+        client,
+        _,
+        csrf,
+    ):
+        acc = (
+            await client.post(
+                "/api/v1/accounts",
+                json={"currency_code": "USD"},
+                headers={CSRF_HEADER: csrf},
+            )
+        ).json()
+
+        # Exceeding simulated_deposit_max_usd (5000.00) -> 422
+        over_deposit = await client.post(
+            "/api/v1/transactions/deposits",
+            json={
+                "destination_account_id": acc["id"],
+                "amount": "5000.01",
+                "currency_code": "USD",
+                "category": "SALARY",
+            },
+            headers=_money_headers(csrf),
+        )
+        assert over_deposit.status_code == 422
+        assert over_deposit.json()["error"]["code"] == "LIMIT_EXCEEDED"
+
+        # Seed 3000.00 USD in one valid deposit (< 5000.00), then exceed daily max (2000.00)
+        seed = await client.post(
+            "/api/v1/transactions/deposits",
+            json={
+                "destination_account_id": acc["id"],
+                "amount": "3000.00",
+                "currency_code": "USD",
+                "category": "SALARY",
+            },
+            headers=_money_headers(csrf),
+        )
+        assert seed.status_code == 201
+
+        # 8 x 250.00 USD (= 2000.00, each <= 250 MFA step-up threshold), then 1.00 exceeds daily max
+        for _ in range(8):
+            ok_wd = await client.post(
+                "/api/v1/transactions/withdrawals",
+                json={
+                    "source_account_id": acc["id"],
+                    "amount": "250.00",
+                    "currency_code": "USD",
+                    "category": "OTHER",
+                },
+                headers=_money_headers(csrf),
+            )
+            assert ok_wd.status_code == 201
+
+        over_daily = await client.post(
+            "/api/v1/transactions/withdrawals",
+            json={
+                "source_account_id": acc["id"],
+                "amount": "1.00",
+                "currency_code": "USD",
+                "category": "OTHER",
+            },
+            headers=_money_headers(csrf),
+        )
+        assert over_daily.status_code == 422
+        assert over_daily.json()["error"]["code"] == "LIMIT_EXCEEDED"
+
+
+async def test_naive_cursor_rejected_and_stale_in_flight_idempotency_reclaimed(
+    test_session_factory: async_sessionmaker[AsyncSession],
+    app_db_session: AsyncSession,
+) -> None:
+    async with _make_customer_client(test_session_factory, display_name="Cursor & Stale User") as (
+        client,
+        user_id,
+        csrf,
+    ):
+        acc = (
+            await client.post(
+                "/api/v1/accounts",
+                json={"currency_code": "THB"},
+                headers={CSRF_HEADER: csrf},
+            )
+        ).json()
+
+        # 1. Naive ISO timestamp cursor returns 400
+        raw_cursor = json.dumps({"created_at": "2026-01-01T00:00:00", "id": str(uuid4())}).encode(
+            "utf-8"
+        )
+        naive_cursor = base64.urlsafe_b64encode(raw_cursor).decode("ascii").rstrip("=")
+        bad_cursor_resp = await client.get("/api/v1/transactions", params={"cursor": naive_cursor})
+        assert bad_cursor_resp.status_code == 400
+        assert bad_cursor_resp.json()["error"]["code"] == "INVALID_REQUEST"
+
+        # 2. Stale IN_FLIGHT record (> 2 minutes old) is reclaimed on retry
+        stale_key = uuid4()
+        payload = {
+            "destination_account_id": acc["id"],
+            "amount": "250.00",
+            "currency_code": "THB",
+            "category": "SALARY",
+        }
+        req_hash = compute_request_hash("POST", "/api/v1/transactions/deposits", payload)
+        app_db_session.add(
+            IdempotencyKey(
+                user_id=UUID(user_id),
+                idempotency_key=stale_key,
+                request_hash=req_hash,
+                status=IdempotencyStatus.IN_FLIGHT.value,
+                created_at=datetime.now(UTC) - timedelta(minutes=3),
+                expires_at=datetime.now(UTC) + timedelta(hours=72),
+            )
+        )
+        await app_db_session.commit()
+
+        reclaimed = await client.post(
+            "/api/v1/transactions/deposits",
+            json=payload,
+            headers=_money_headers(csrf, str(stale_key)),
+        )
+        assert reclaimed.status_code == 201
+        assert reclaimed.json()["amount"] == "250.00"
+
+
+async def test_list_transactions_currency_filter_includes_incoming_fx_transfers(
+    test_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with (
+        _make_customer_client(test_session_factory, display_name="FX Sender") as (
+            sender,
+            _,
+            csrf_s,
+        ),
+        _make_customer_client(test_session_factory, display_name="FX Recipient") as (
+            recipient,
+            _,
+            csrf_r,
+        ),
+    ):
+        acc_usd = (
+            await sender.post(
+                "/api/v1/accounts",
+                json={"currency_code": "USD"},
+                headers={CSRF_HEADER: csrf_s},
+            )
+        ).json()
+        acc_thb = (
+            await recipient.post(
+                "/api/v1/accounts",
+                json={"currency_code": "THB"},
+                headers={CSRF_HEADER: csrf_r},
+            )
+        ).json()
+
+        await sender.post(
+            "/api/v1/transactions/deposits",
+            json={
+                "destination_account_id": acc_usd["id"],
+                "amount": "200.00",
+                "currency_code": "USD",
+                "category": "SALARY",
+            },
+            headers=_money_headers(csrf_s),
+        )
+        xfer = await sender.post(
+            "/api/v1/transactions/transfers",
+            json={
+                "source_account_id": acc_usd["id"],
+                "destination_account_number": acc_thb["account_number"],
+                "amount": "50.00",
+                "currency_code": "USD",
+                "category": "TRANSFER",
+            },
+            headers=_money_headers(csrf_s),
+        )
+        assert xfer.status_code == 201
+        txn_id = xfer.json()["id"]
+
+        listed = await recipient.get("/api/v1/transactions", params={"currency_code": "THB"})
+        assert listed.status_code == 200
+        assert any(item["id"] == txn_id for item in listed.json()["items"])
