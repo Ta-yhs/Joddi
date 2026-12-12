@@ -3,6 +3,10 @@ module.exports = {
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
   testMatch: ["<rootDir>/__tests__/**/*.test.{ts,tsx}"],
   moduleNameMapper: {
+    "^react$": "<rootDir>/node_modules/react",
+    "^react/(.*)$": "<rootDir>/node_modules/react/$1",
+    "^react-test-renderer$": "<rootDir>/node_modules/react-test-renderer",
+    "^react-test-renderer/(.*)$": "<rootDir>/node_modules/react-test-renderer/$1",
     "^@/(.*)$": "<rootDir>/src/$1",
     "^@joddi/shared$": "<rootDir>/../packages/shared/src/index.ts",
     "^@joddi/shared/(.*)$": "<rootDir>/../packages/shared/src/$1",

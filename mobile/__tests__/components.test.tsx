@@ -1,9 +1,10 @@
 import React from "react";
 import { Linking } from "react-native";
-import { fireEvent, render } from "@testing-library/react-native";
+import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SimulatedBanner } from "@/components/SimulatedBanner";
 import { I18nProvider } from "@/contexts/I18nContext";
+import { PrivacyProvider } from "@/contexts/PrivacyContext";
 import { apiClient } from "@/api/client";
 import AdminBlockedScreen from "../app/(auth)/admin-blocked";
 import TransactScreen from "../app/(tabs)/transact";
@@ -87,6 +88,7 @@ describe("Mobile RNTL Component Tests", () => {
             currency_code: "LAK",
             status: "ACTIVE",
             ledger_balance: "500000",
+            available_balance: "500000",
             created_at: "2026-01-01T00:00:00Z",
           },
         ],
@@ -136,7 +138,9 @@ describe("Mobile RNTL Component Tests", () => {
     const { getByTestId, findByTestId, findByText } = render(
       <QueryClientProvider client={queryClient}>
         <I18nProvider initialLanguage="en">
-          <TransactScreen />
+          <PrivacyProvider isAuthenticated={true} isAuthLoading={false}>
+            <TransactScreen />
+          </PrivacyProvider>
         </I18nProvider>
       </QueryClientProvider>,
     );
@@ -169,5 +173,76 @@ describe("Mobile RNTL Component Tests", () => {
     queryClient.clear();
     getSpy.mockRestore();
     postSpy.mockRestore();
+  });
+
+  it("keeps Review disabled when recipient account lookup returns not_found", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { gcTime: 0 } },
+    });
+
+    const getSpy = jest.spyOn(apiClient, "GET").mockImplementation((async (path: string) => {
+      if (path === "/api/v1/accounts/lookup") {
+        return {
+          data: undefined,
+          error: { error: { code: "ACCOUNT_NOT_FOUND", message: "Not found" } },
+          response: new Response(null, { status: 404 }),
+        };
+      }
+      if (path === "/api/v1/accounts") {
+        return {
+          data: {
+            accounts: [
+              {
+                id: "acc-thb-1",
+                account_number: "100000009999",
+                currency_code: "THB",
+                status: "ACTIVE",
+                ledger_balance: "2500.00",
+                available_balance: "2500.00",
+                created_at: "2026-01-01T00:00:00Z",
+              },
+            ],
+            totals_by_currency: { THB: "2500.00" },
+          },
+          error: undefined,
+          response: new Response(null, { status: 200 }),
+        };
+      }
+      return {
+        data: { items: [] },
+        error: undefined,
+        response: new Response(null, { status: 200 }),
+      };
+    }) as never);
+
+    const { getByTestId, findByTestId, getByPlaceholderText } = render(
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider initialLanguage="en">
+          <PrivacyProvider isAuthenticated={true} isAuthLoading={false}>
+            <TransactScreen />
+          </PrivacyProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.press(getByTestId("transact-tab-TRANSFER"));
+    await findByTestId("select-account-THB");
+
+    fireEvent.changeText(getByPlaceholderText("Enter recipient account number"), "999999999999");
+    fireEvent.changeText(getByTestId("transact-amount-input"), "100");
+
+    await waitFor(() => {
+      expect(getSpy).toHaveBeenCalledWith(
+        "/api/v1/accounts/lookup",
+        expect.objectContaining({
+          params: { query: { account_number: "999999999999" } },
+        }),
+      );
+    });
+
+    expect(getByTestId("review-transact-btn").props.accessibilityState?.disabled).toBe(true);
+
+    queryClient.clear();
+    getSpy.mockRestore();
   });
 });

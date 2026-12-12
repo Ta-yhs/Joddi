@@ -11,7 +11,6 @@ import {
   type TextProps,
   type ViewProps,
 } from "react-native";
-import * as Slot from "@rn-primitives/slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -20,16 +19,14 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export const TextClassContext = createContext<string | undefined>(undefined);
+const TextClassContext = createContext<string | undefined>(undefined);
 
 export function Text({
   className,
-  asChild = false,
   ...props
-}: TextProps & { asChild?: boolean }) {
+}: TextProps) {
   const inherited = useContext(TextClassContext);
-  const Component = asChild ? Slot.Text : RNText;
-  return <Component className={cn("text-fg", inherited, className)} {...props} />;
+  return <RNText className={cn("text-fg", inherited, className)} {...props} />;
 }
 
 const buttonVariants = cva(

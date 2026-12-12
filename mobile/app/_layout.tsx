@@ -5,6 +5,7 @@ import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { PrivacyShieldOverlay } from "@/components/PrivacyShieldOverlay";
 import { SimulatedBanner } from "@/components/SimulatedBanner";
 import { Text } from "@/components/ui/primitives";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
@@ -26,7 +27,7 @@ function RootNavigator() {
     const currentLeaf = segs[1];
 
     if (!user) {
-      if (!inAuthGroup || currentLeaf === "admin-blocked") {
+      if ((!inAuthGroup && segs[0] !== "verify-email") || currentLeaf === "admin-blocked") {
         router.replace("/(auth)/login");
       }
       return;
@@ -60,9 +61,20 @@ function RootNavigator() {
           <Stack.Screen name="accounts/[id]" />
           <Stack.Screen name="transactions/[id]" />
           <Stack.Screen name="profile" />
+          <Stack.Screen name="verify-email" />
         </Stack>
       )}
+      <PrivacyShieldOverlay />
     </SafeAreaView>
+  );
+}
+
+function AuthPrivacyBridge() {
+  const { user, isLoading } = useAuth();
+  return (
+    <PrivacyProvider isAuthenticated={Boolean(user)} isAuthLoading={isLoading}>
+      <RootNavigator />
+    </PrivacyProvider>
   );
 }
 
@@ -84,11 +96,9 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <I18nProvider>
-            <PrivacyProvider>
-              <AuthProvider>
-                <RootNavigator />
-              </AuthProvider>
-            </PrivacyProvider>
+            <AuthProvider>
+              <AuthPrivacyBridge />
+            </AuthProvider>
           </I18nProvider>
         </ThemeProvider>
       </QueryClientProvider>

@@ -1,12 +1,16 @@
 import * as Crypto from "expo-crypto";
 import createClient from "openapi-fetch";
-import { getErrorMessage, isApiErrorEnvelope, type LanguageCode } from "@joddi/shared";
 import type { paths } from "@joddi/shared/api";
 import { SingleFlightRefreshManager } from "@/auth/refreshLock";
 import { tokenStore, type TokenStorage } from "@/auth/tokenStore";
 import { API_BASE_URL } from "@/config/env";
 
-const NO_REFRESH_PATHS = ["/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/refresh"];
+const NO_REFRESH_PATHS = [
+  "/api/v1/auth/login",
+  "/api/v1/auth/register",
+  "/api/v1/auth/refresh",
+  "/api/v1/auth/logout",
+];
 
 function isAuthPath(url: string): boolean {
   return url.includes("/api/v1/auth/");
@@ -112,21 +116,4 @@ export function createIdempotencyKey(): string {
   return Crypto.randomUUID();
 }
 
-export function extractApiError(
-  error: unknown,
-  language: LanguageCode,
-  fallback?: string,
-): { code?: string; message: string; requestId?: string; details?: Record<string, unknown> | null } {
-  if (isApiErrorEnvelope(error)) {
-    return {
-      code: error.error.code,
-      message: getErrorMessage(error.error.code, language, error.error.message),
-      requestId: error.request_id,
-      details: error.error.details,
-    };
-  }
-  if (error instanceof Error) {
-    return { message: error.message || fallback || getErrorMessage(undefined, language) };
-  }
-  return { message: fallback || getErrorMessage(undefined, language) };
-}
+export { extractApiError } from "@joddi/shared";

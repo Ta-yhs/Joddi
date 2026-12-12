@@ -27,6 +27,15 @@ export class AiHttpError extends Error {
   }
 }
 
+export class AiStreamInterruptedError extends Error {
+  constructor(message = "SSE stream ended before completion") {
+    super(message);
+    this.name = "AiStreamInterruptedError";
+  }
+}
+
+const XHR_STREAM_TIMEOUT_MS = 45_000;
+
 /**
  * Incremental SSE parser supporting status, token, and done frames split across arbitrary chunks.
  */
@@ -116,8 +125,13 @@ function streamViaXhr(
   accessToken: string | null,
   content: string,
   callbacks: AiStreamCallbacks,
+  signal?: AbortSignal,
 ): Promise<{ status: number; turn: AiTurnResponse | null; contentType: string; rawBody: string }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Aborted"));
+      return;
+    }
     if (typeof XMLHttpRequest === "undefined") {
       reject(new Error("XMLHttpRequest unavailable"));
       return;
@@ -126,8 +140,24 @@ function streamViaXhr(
     const xhr = new XMLHttpRequest();
     const parser = createSseFrameParser(callbacks);
     let processedLength = 0;
+    let settled = false;
+
+    const cleanupSignal = () => {
+      signal?.removeEventListener("abort", handleAbort);
+    };
+
+    const handleAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanupSignal();
+      xhr.abort();
+      reject(new Error("Aborted"));
+    };
+
+    signal?.addEventListener("abort", handleAbort, { once: true });
 
     xhr.open("POST", url, true);
+    xhr.timeout = XHR_STREAM_TIMEOUT_MS;
     xhr.setRequestHeader("Content-Type", "application/json");
     xhr.setRequestHeader("Accept", "text/event-stream");
     if (accessToken) {
@@ -146,6 +176,9 @@ function streamViaXhr(
 
     xhr.onprogress = consumeDelta;
     xhr.onload = () => {
+      if (settled) return;
+      settled = true;
+      cleanupSignal();
       const contentType = xhr.getResponseHeader("content-type") ?? "";
       if (contentType.includes("text/event-stream")) {
         consumeDelta();
@@ -164,8 +197,26 @@ function streamViaXhr(
         rawBody: xhr.responseText,
       });
     };
-    xhr.onerror = () => reject(new Error("SSE transport error"));
-    xhr.ontimeout = () => reject(new Error("SSE transport timeout"));
+    xhr.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanupSignal();
+      if (processedLength > 0) {
+        reject(new AiStreamInterruptedError("SSE stream interrupted after partial response"));
+        return;
+      }
+      reject(new Error("SSE transport error"));
+    };
+    xhr.ontimeout = () => {
+      if (settled) return;
+      settled = true;
+      cleanupSignal();
+      if (processedLength > 0) {
+        reject(new AiStreamInterruptedError("SSE stream timed out after partial response"));
+        return;
+      }
+      reject(new Error("SSE transport timeout"));
+    };
     xhr.send(JSON.stringify({ content }));
   });
 }
@@ -175,6 +226,7 @@ async function sendViaJsonFallback(
   content: string,
   callbacks: AiStreamCallbacks,
   fetchImpl: typeof fetch,
+  signal?: AbortSignal,
 ): Promise<AiSendResult> {
   const response = await fetchImpl(url, {
     method: "POST",
@@ -183,6 +235,7 @@ async function sendViaJsonFallback(
       Accept: "application/json",
     },
     body: JSON.stringify({ content }),
+    signal,
   });
 
   if (!response.ok) {
@@ -216,11 +269,13 @@ export async function sendAiMessageWithFallback(
     baseUrl?: string;
     fetchImpl?: typeof fetch;
     sseRunner?: typeof streamViaXhr;
+    signal?: AbortSignal;
   },
 ): Promise<AiSendResult> {
   const baseUrl = deps?.baseUrl ?? API_BASE_URL;
   const fetchImpl = deps?.fetchImpl ?? authFetch;
   const sseRunner = deps?.sseRunner ?? streamViaXhr;
+  const signal = deps?.signal;
   const url = `${baseUrl}/api/v1/ai/conversations/${conversationId}/messages`;
 
   const getToken = async () => {
@@ -231,13 +286,13 @@ export async function sendAiMessageWithFallback(
 
   try {
     let token = await getToken();
-    let result = await sseRunner(url, token, content, callbacks);
+    let result = await sseRunner(url, token, content, callbacks, signal);
 
     if (result.status === 401) {
       const refreshed = await refreshManager.refreshIfNeeded(token);
       if (refreshed) {
         token = refreshed;
-        result = await sseRunner(url, token, content, callbacks);
+        result = await sseRunner(url, token, content, callbacks, signal);
       }
     }
 
@@ -261,12 +316,16 @@ export async function sendAiMessageWithFallback(
         return { turn: parsed, transport: "json-fallback" };
       }
     }
+
+    if (result.status >= 200 && result.status < 300) {
+      throw new AiStreamInterruptedError("SSE stream closed without done frame");
+    }
   } catch (err) {
-    if (err instanceof AiHttpError) {
+    if (err instanceof AiHttpError || err instanceof AiStreamInterruptedError || signal?.aborted) {
       throw err;
     }
-    // Fall through to JSON fallback when SSE transport fails or stream closes without done frame.
+    // Fall through to JSON fallback only when SSE transport failed before receiving an HTTP 2xx stream.
   }
 
-  return sendViaJsonFallback(url, content, callbacks, fetchImpl);
+  return sendViaJsonFallback(url, content, callbacks, fetchImpl, signal);
 }

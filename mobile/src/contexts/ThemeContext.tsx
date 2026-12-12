@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useColorScheme } from "nativewind";
 
-export type AppTheme = "dark" | "light";
+type AppTheme = "dark" | "light";
 
 interface ThemeContextValue {
   theme: AppTheme;

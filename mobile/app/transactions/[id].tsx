@@ -3,11 +3,12 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react-native";
 import { formatMoney, formatTimestamp } from "@joddi/shared";
-import { apiClient } from "@/api/client";
+import { apiClient, extractApiError } from "@/api/client";
 import { SimulatedBanner } from "@/components/SimulatedBanner";
-import { Badge, Card, Text } from "@/components/ui/primitives";
+import { Badge, Button, Card, Text } from "@/components/ui/primitives";
 import { useAuth } from "@/contexts/AuthContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { usePrivacy } from "@/contexts/PrivacyContext";
 import { txnStatusVariant } from "@/lib/format";
 
 export default function TransactionDetailScreen() {
@@ -15,6 +16,7 @@ export default function TransactionDetailScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { language, shared, ui } = useI18n();
+  const { maskValue } = usePrivacy();
 
   const detailQuery = useQuery({
     queryKey: ["transaction-detail", id],
@@ -41,7 +43,16 @@ export default function TransactionDetailScreen() {
         <Text className="text-xs font-semibold text-fg">{shared.common.back}</Text>
       </Pressable>
 
-      {detailQuery.isLoading || !txn ? (
+      {detailQuery.isError ? (
+        <Card className="items-center gap-3 p-5">
+          <Text className="text-center text-xs text-rose-500">
+            {extractApiError(detailQuery.error, language).message}
+          </Text>
+          <Button variant="secondary" size="sm" onPress={() => void detailQuery.refetch()}>
+            {shared.common.retry}
+          </Button>
+        </Card>
+      ) : detailQuery.isLoading || !txn ? (
         <View className="items-center py-12">
           <ActivityIndicator size="large" color="#3b82f6" />
         </View>
@@ -57,8 +68,30 @@ export default function TransactionDetailScreen() {
           <SimulatedBanner compact />
 
           <Text className="text-center text-3xl font-extrabold text-fg">
-            {formatMoney(txn.amount, txn.currency_code, { showSymbol: true, showCode: true })}
+            {maskValue(
+              formatMoney(txn.amount, txn.currency_code, { showSymbol: true, showCode: true }),
+            )}
           </Text>
+
+          {txn.destination_amount && txn.destination_currency_code ? (
+            <View className="items-center gap-0.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2">
+              <Text className="text-xs font-semibold text-emerald-500">
+                {ui.transact.fxRecipientReceives}:{" "}
+                {maskValue(
+                  formatMoney(txn.destination_amount, txn.destination_currency_code, {
+                    showSymbol: true,
+                    showCode: true,
+                  }),
+                )}
+              </Text>
+              {txn.exchange_rate_applied ? (
+                <Text className="text-[11px] text-muted">
+                  {ui.transact.fxRateLabel}: 1 {txn.currency_code} = {txn.exchange_rate_applied}{" "}
+                  {txn.destination_currency_code}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
 
           <View className="gap-2 rounded-xl border border-line bg-elevated p-3.5">
             <Text className="text-xs text-muted">

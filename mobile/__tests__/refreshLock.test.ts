@@ -51,8 +51,10 @@ describe("SingleFlightRefreshManager & authFetch", () => {
       accessToken: "access-v2",
       refreshToken: "refresh-v2",
     });
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith("joddi.access_token", "access-v2");
-    expect(SecureStore.setItemAsync).toHaveBeenCalledWith("joddi.refresh_token", "refresh-v2");
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
+      "joddi.token_pair",
+      JSON.stringify({ accessToken: "access-v2", refreshToken: "refresh-v2" }),
+    );
   });
 
   it("adopts already-rotated token without firing a second refresh when a late 401 arrives", async () => {
@@ -88,6 +90,7 @@ describe("SingleFlightRefreshManager & authFetch", () => {
     expect(onRevoked).toHaveBeenCalledTimes(1);
     expect(onRevoked).toHaveBeenCalledWith("AUTH_TOKEN_REUSE_DETECTED");
     expect(await store.loadTokens()).toBeNull();
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith("joddi.token_pair");
     expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith("joddi.access_token");
     expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith("joddi.refresh_token");
   });
@@ -105,7 +108,7 @@ describe("SingleFlightRefreshManager & authFetch", () => {
       }),
     }));
 
-    const mockFetch: typeof fetch = jest.fn(async (_input, init) => {
+    const mockFetch: typeof fetch = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
       apiAttempts += 1;
       if (headers.get("Authorization") === "Bearer expired-token") {
@@ -126,5 +129,60 @@ describe("SingleFlightRefreshManager & authFetch", () => {
     await authFetch("http://localhost:8000/api/v1/auth/login", { method: "POST" });
     const loginCallInit = (mockFetch as jest.Mock).mock.calls[2][1] as RequestInit;
     expect(new Headers(loginCallInit.headers).get("X-Client-Type")).toBe("mobile");
+  });
+
+  it("never revokes or overwrites a newer session when invalidateInFlightSession runs mid-refresh", async () => {
+    const store = new SecureTokenStore();
+    await store.saveTokens({ accessToken: "old-a", refreshToken: "old-r" });
+
+    let resolveRefresh!: (val: { ok: boolean; status: number; json: () => Promise<unknown> }) => void;
+    const onRevoked = jest.fn();
+    const manager = new SingleFlightRefreshManager(
+      store,
+      () =>
+        new Promise((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
+    manager.setOnSessionRevoked(onRevoked);
+
+    const pending = manager.refreshIfNeeded("old-a");
+    await Promise.resolve();
+    await Promise.resolve();
+    manager.invalidateInFlightSession();
+    await store.saveTokens({ accessToken: "new-a", refreshToken: "new-r" });
+
+    resolveRefresh({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: { code: "AUTH_UNAUTHORIZED", message: "Old" } }),
+    });
+
+    expect(await pending).toBeNull();
+    expect(onRevoked).not.toHaveBeenCalled();
+    expect(await store.loadTokens()).toEqual({ accessToken: "new-a", refreshToken: "new-r" });
+  });
+
+  it("does not wipe SecureStore or revoke session on 502/429 refresh errors and skips refresh on logout", async () => {
+    const store = new SecureTokenStore();
+    await store.saveTokens({ accessToken: "a1", refreshToken: "r1" });
+
+    const onRevoked = jest.fn();
+    const manager = new SingleFlightRefreshManager(store, async () => ({
+      ok: false,
+      status: 502,
+      json: async () => ({ message: "Bad gateway" }),
+    }));
+    manager.setOnSessionRevoked(onRevoked);
+
+    expect(await manager.refreshIfNeeded("a1")).toBeNull();
+    expect(onRevoked).not.toHaveBeenCalled();
+    expect(await store.loadTokens()).toEqual({ accessToken: "a1", refreshToken: "r1" });
+
+    const logoutFetch = jest.fn(async () => new Response(null, { status: 401 }));
+    const authFetch = createAuthFetch(store, manager, logoutFetch as unknown as typeof fetch);
+    const res = await authFetch("http://localhost:8000/api/v1/auth/logout", { method: "POST" });
+    expect(res.status).toBe(401);
+    expect(onRevoked).not.toHaveBeenCalled();
   });
 });

@@ -35,6 +35,18 @@ export default function AccountDetailScreen() {
     },
   });
 
+  const holdsQuery = useQuery({
+    queryKey: ["account-holds", id],
+    enabled: Boolean(id),
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/api/v1/accounts/{account_id}/holds", {
+        params: { path: { account_id: id! } },
+      });
+      if (error || !data) throw error ?? new Error("Failed to load holds");
+      return data;
+    },
+  });
+
   const closeMutation = useMutation({
     mutationFn: async () => {
       const { data, error } = await apiClient.POST("/api/v1/accounts/{account_id}/close", {
@@ -64,7 +76,9 @@ export default function AccountDetailScreen() {
     return Math.min(100, used.div(max).mul(100).toDecimalPlaces(0).toNumber());
   })();
 
-  const isZeroBalance = detail ? new Decimal(detail.ledger_balance).eq(0) : false;
+  const isZeroBalance = detail
+    ? new Decimal(detail.ledger_balance).eq(0) && new Decimal(detail.held_balance).eq(0)
+    : false;
 
   return (
     <ScrollView className="flex-1 bg-canvas" contentContainerClassName="gap-4 p-4 pb-8">
@@ -99,6 +113,27 @@ export default function AccountDetailScreen() {
               )}
             </Text>
 
+            <View className="flex-row gap-2 rounded-xl border border-line bg-elevated/60 p-3">
+              <View className="flex-1">
+                <Text className="text-[11px] text-muted">{ui.accounts.availableBalance}</Text>
+                <Text className="text-sm font-bold text-fg">
+                  {maskValue(
+                    formatMoney(detail.available_balance, detail.currency_code, {
+                      showSymbol: true,
+                    }),
+                  )}
+                </Text>
+              </View>
+              <View className="flex-1">
+                <Text className="text-[11px] text-muted">{ui.accounts.heldBalance}</Text>
+                <Text className="text-sm font-bold text-fg">
+                  {maskValue(
+                    formatMoney(detail.held_balance, detail.currency_code, { showSymbol: true }),
+                  )}
+                </Text>
+              </View>
+            </View>
+
             <Pressable
               onPress={async () => {
                 await Clipboard.setStringAsync(detail.account_number);
@@ -115,6 +150,32 @@ export default function AccountDetailScreen() {
                 </Text>
               </View>
             </Pressable>
+          </Card>
+
+          <Card className="gap-2.5">
+            <Text className="text-sm font-bold text-fg">{ui.accounts.activeHoldsTitle}</Text>
+            {(holdsQuery.data?.items ?? []).length === 0 ? (
+              <Text className="text-xs text-muted">{ui.accounts.noHolds}</Text>
+            ) : (
+              <View className="gap-2">
+                {(holdsQuery.data?.items ?? []).map((h) => (
+                  <View
+                    key={h.id}
+                    className="flex-row items-center justify-between rounded-xl border border-line bg-elevated/40 p-2.5"
+                  >
+                    <View className="flex-1 pr-2">
+                      <Text className="text-xs font-semibold text-fg" numberOfLines={1}>
+                        {h.reason}
+                      </Text>
+                      <Text className="text-[11px] text-muted">{h.status}</Text>
+                    </View>
+                    <Text className="text-xs font-bold text-fg">
+                      {maskValue(formatMoney(h.amount, h.currency_code, { showSymbol: true }))}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
           </Card>
 
           <Card className="gap-3">

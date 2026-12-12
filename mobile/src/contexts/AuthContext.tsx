@@ -82,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
+      refreshManager.invalidateInFlightSession();
       setSessionNotice(null);
       const { data, error } = await apiClient.POST("/api/v1/auth/login", {
         body: { email: email.trim(), password },
@@ -121,6 +122,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    refreshManager.invalidateInFlightSession();
+    setSessionNotice(null);
     try {
       const stored = await tokenStore.loadTokens();
       await apiClient.POST("/api/v1/auth/logout", {

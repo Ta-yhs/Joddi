@@ -3,7 +3,6 @@ import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { useQuery } from "@tanstack/react-query";
-import Decimal from "decimal.js";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -12,8 +11,12 @@ import {
 } from "lucide-react-native";
 import {
   CURRENCY_META,
+  classifyTransactionForUser,
+  compareAmounts,
   formatMoney,
   formatTimestamp,
+  ratioOfAmounts,
+  sumAmounts,
   type CurrencyCode,
 } from "@joddi/shared";
 import { apiClient } from "@/api/client";
@@ -61,31 +64,33 @@ export default function DashboardScreen() {
   // Decimal-only category spending aggregation (CUR-2: zero floating-point arithmetic)
   const spendingBreakdown = useMemo(() => {
     const items = txnsQuery.data?.items ?? [];
-    const totals = new Map<string, Decimal>();
-    let grandTotal = new Decimal(0);
+    const grouped = new Map<string, string[]>();
+    const allSpendingAmounts: string[] = [];
 
     for (const txn of items) {
-      if (txn.status !== "COMPLETED") continue;
-      const isOutgoing =
-        txn.type === "WITHDRAWAL" ||
-        (txn.type === "TRANSFER" &&
-          Boolean(txn.source_account_id && ownedAccountIds.has(txn.source_account_id)));
-      if (!isOutgoing) continue;
+      if (txn.currency_code !== selectedCurrency) continue;
+      const classified = classifyTransactionForUser(txn, ownedAccountIds);
+      if (!classified.isOutgoingSpending || compareAmounts(txn.amount, "0") <= 0) continue;
 
-      const amt = new Decimal(txn.amount);
-      if (amt.lte(0)) continue;
-      totals.set(txn.category, (totals.get(txn.category) ?? new Decimal(0)).plus(amt));
-      grandTotal = grandTotal.plus(amt);
+      const list = grouped.get(txn.category) ?? [];
+      list.push(txn.amount);
+      grouped.set(txn.category, list);
+      allSpendingAmounts.push(txn.amount);
     }
 
-    return Array.from(totals.entries())
-      .map(([category, amount]) => ({
-        category,
-        label: shared.category[category as keyof typeof shared.category] ?? category,
-        amountStr: amount.toFixed(CURRENCY_META[selectedCurrency].minorUnits),
-        pct: grandTotal.gt(0) ? amount.div(grandTotal).mul(100).toDecimalPlaces(0).toNumber() : 0,
-      }))
-      .sort((a, b) => new Decimal(b.amountStr).comparedTo(new Decimal(a.amountStr)));
+    const grandTotal = sumAmounts(allSpendingAmounts, selectedCurrency);
+
+    return Array.from(grouped.entries())
+      .map(([category, amounts]) => {
+        const amountStr = sumAmounts(amounts, selectedCurrency);
+        return {
+          category,
+          label: shared.category[category as keyof typeof shared.category] ?? category,
+          amountStr,
+          pct: Math.round(ratioOfAmounts(amountStr, grandTotal) * 100),
+        };
+      })
+      .sort((a, b) => compareAmounts(b.amountStr, a.amountStr));
   }, [txnsQuery.data, ownedAccountIds, selectedCurrency, shared]);
 
   const rawTotal =
@@ -245,11 +250,10 @@ export default function DashboardScreen() {
         ) : (
           <View className="gap-2">
             {recentFive.map((txn) => {
-              const isCredit =
-                txn.type === "DEPOSIT" ||
-                (txn.type === "TRANSFER" &&
-                  Boolean(txn.destination_account_id && ownedAccountIds.has(txn.destination_account_id)) &&
-                  !(txn.source_account_id && ownedAccountIds.has(txn.source_account_id)));
+              const { isCredit, displayAmount, displayCurrency } = classifyTransactionForUser(
+                txn,
+                ownedAccountIds,
+              );
 
               return (
                 <Pressable
@@ -278,7 +282,7 @@ export default function DashboardScreen() {
                     className={`text-xs font-bold ${isCredit ? "text-emerald-500" : "text-fg"}`}
                   >
                     {maskValue(
-                      formatMoney(isCredit ? txn.amount : `-${txn.amount}`, txn.currency_code, {
+                      formatMoney(isCredit ? displayAmount : `-${displayAmount}`, displayCurrency, {
                         signed: true,
                       }),
                     )}

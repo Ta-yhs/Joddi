@@ -5,7 +5,7 @@ import * as Clipboard from "expo-clipboard";
 import { LinearGradient } from "expo-linear-gradient";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Plus, Wallet } from "lucide-react-native";
-import { CURRENCY_META, formatMoney, type CurrencyCode } from "@joddi/shared";
+import { CURRENCY_META, compareAmounts, formatMoney, type CurrencyCode } from "@joddi/shared";
 import { apiClient, extractApiError } from "@/api/client";
 import { Badge, Button, Card, EmptyState, SheetModal, Text } from "@/components/ui/primitives";
 import { useI18n } from "@/contexts/I18nContext";
@@ -152,6 +152,16 @@ export default function AccountsScreen() {
                     }),
                   )}
                 </Text>
+                {compareAmounts(acc.held_balance, "0") > 0 ? (
+                  <Text className="mt-1 text-xs font-medium text-white/85">
+                    {ui.accounts.availableBalance}:{" "}
+                    {maskValue(
+                      formatMoney(acc.available_balance, acc.currency_code, {
+                        showSymbol: true,
+                      }),
+                    )}
+                  </Text>
+                ) : null}
 
                 <View className="mt-3 flex-row items-center justify-between">
                   <Text className="text-xs font-medium text-white/85">

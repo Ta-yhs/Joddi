@@ -3,11 +3,17 @@ import { FlatList, Pressable, RefreshControl, ScrollView, View } from "react-nat
 import { useRouter } from "expo-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Filter, ReceiptText, RotateCcw } from "lucide-react-native";
-import { formatMoney, formatTimestamp, type CurrencyCode } from "@joddi/shared";
-import { apiClient } from "@/api/client";
+import {
+  classifyTransactionForUser,
+  formatMoney,
+  formatTimestamp,
+  type CurrencyCode,
+} from "@joddi/shared";
+import { apiClient, extractApiError } from "@/api/client";
 import {
   Badge,
   Button,
+  Card,
   EmptyState,
   FieldLabel,
   Input,
@@ -27,8 +33,16 @@ import {
   type TransactionType,
 } from "@/lib/format";
 
-const TXN_TYPES: TransactionType[] = ["DEPOSIT", "WITHDRAWAL", "TRANSFER", "REVERSAL"];
+const TXN_TYPES: TransactionType[] = [
+  "DEPOSIT",
+  "WITHDRAWAL",
+  "TRANSFER",
+  "FEE",
+  "INTEREST",
+  "REVERSAL",
+];
 const TXN_STATUSES: TransactionStatus[] = ["COMPLETED", "REVERSED", "FAILED", "PENDING", "PROCESSING"];
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export default function HistoryScreen() {
   const { user } = useAuth();
@@ -45,6 +59,9 @@ export default function HistoryScreen() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
+  const validFromDate = fromDate === "" || ISO_DATE_RE.test(fromDate) ? fromDate : "";
+  const validToDate = toDate === "" || ISO_DATE_RE.test(toDate) ? toDate : "";
+
   const accountsQuery = useQuery({
     queryKey: ["accounts"],
     queryFn: async () => {
@@ -58,7 +75,17 @@ export default function HistoryScreen() {
   const ownedIds = useMemo(() => new Set(accounts.map((a) => a.id)), [accounts]);
 
   const txnsQuery = useInfiniteQuery({
-    queryKey: ["transactions", "history", accountId, txnType, txnStatus, category, currencyCode, fromDate, toDate],
+    queryKey: [
+      "transactions",
+      "history",
+      accountId,
+      txnType,
+      txnStatus,
+      category,
+      currencyCode,
+      validFromDate,
+      validToDate,
+    ],
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam }) => {
       const { data, error } = await apiClient.GET("/api/v1/transactions", {
@@ -69,8 +96,8 @@ export default function HistoryScreen() {
             status: txnStatus || undefined,
             category: category || undefined,
             currency_code: currencyCode || undefined,
-            from_date: fromDate || undefined,
-            to_date: toDate || undefined,
+            from_date: validFromDate || undefined,
+            to_date: validToDate || undefined,
             cursor: pageParam,
             limit: 15,
           },
@@ -141,7 +168,16 @@ export default function HistoryScreen() {
           />
         }
         ListEmptyComponent={
-          !txnsQuery.isLoading ? (
+          txnsQuery.isError ? (
+            <Card className="items-center gap-3 p-5">
+              <Text className="text-center text-xs text-rose-500">
+                {extractApiError(txnsQuery.error, language).message}
+              </Text>
+              <Button variant="secondary" size="sm" onPress={() => void txnsQuery.refetch()}>
+                {shared.common.retry}
+              </Button>
+            </Card>
+          ) : !txnsQuery.isLoading ? (
             <EmptyState
               icon={<ReceiptText size={22} color="#64748b" />}
               title={ui.history.emptyTitle}
@@ -150,11 +186,10 @@ export default function HistoryScreen() {
           ) : null
         }
         renderItem={({ item: txn }) => {
-          const isCredit =
-            txn.type === "DEPOSIT" ||
-            (txn.type === "TRANSFER" &&
-              Boolean(txn.destination_account_id && ownedIds.has(txn.destination_account_id)) &&
-              !(txn.source_account_id && ownedIds.has(txn.source_account_id)));
+          const { isCredit, displayAmount, displayCurrency } = classifyTransactionForUser(
+            txn,
+            ownedIds,
+          );
 
           return (
             <Pressable
@@ -182,7 +217,7 @@ export default function HistoryScreen() {
                 className={`text-sm font-extrabold ${isCredit ? "text-emerald-500" : "text-fg"}`}
               >
                 {maskValue(
-                  formatMoney(isCredit ? txn.amount : `-${txn.amount}`, txn.currency_code, {
+                  formatMoney(isCredit ? displayAmount : `-${displayAmount}`, displayCurrency, {
                     signed: true,
                   }),
                 )}

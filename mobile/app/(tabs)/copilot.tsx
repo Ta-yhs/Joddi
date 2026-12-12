@@ -18,7 +18,7 @@ import {
   Wrench,
 } from "lucide-react-native";
 import type { components } from "@joddi/shared/api";
-import { AiHttpError, sendAiMessageWithFallback } from "@/api/aiStream";
+import { AiHttpError, AiStreamInterruptedError, sendAiMessageWithFallback } from "@/api/aiStream";
 import { apiClient, extractApiError } from "@/api/client";
 import { Badge, Button, Card, Input, SheetModal, Text } from "@/components/ui/primitives";
 import { useI18n } from "@/contexts/I18nContext";
@@ -42,6 +42,13 @@ export default function CopilotScreen() {
     Record<string, "VERIFIED" | "FALLBACK" | "NOT_APPLICABLE">
   >({});
   const listRef = useRef<FlatList<AiMessage> | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.abort();
+    };
+  }, []);
 
   const listQuery = useQuery({
     queryKey: ["ai-conversations"],
@@ -120,31 +127,50 @@ export default function CopilotScreen() {
     setPendingUserText(trimmed);
     setStreamingReply("");
 
+    const abortController = new AbortController();
+    streamAbortRef.current = abortController;
+    let convId = activeConvId;
+
     try {
-      let convId = activeConvId;
       if (!convId) {
         const created = await createConvMutation.mutateAsync(trimmed.slice(0, 60));
         convId = created.id;
       }
 
-      const result = await sendAiMessageWithFallback(convId, trimmed, {
-        onStatus: (_phase, tools) => setActiveTools(tools),
-        onToken: (delta) => setStreamingReply((prev) => prev + delta),
-        onDone: (turn) => {
-          const status = turn.assistant_message.validation_status;
-          if (status) {
-            setValidationByMsgId((prev) => ({
-              ...prev,
-              [turn.assistant_message.id]: status,
-            }));
-          }
+      const result = await sendAiMessageWithFallback(
+        convId,
+        trimmed,
+        {
+          onStatus: (_phase, tools) => setActiveTools(tools),
+          onToken: (delta) => setStreamingReply((prev) => prev + delta),
+          onDone: (turn) => {
+            const status = turn.assistant_message.validation_status;
+            if (status) {
+              setValidationByMsgId((prev) => ({
+                ...prev,
+                [turn.assistant_message.id]: status,
+              }));
+            }
+          },
         },
-      });
+        { signal: abortController.signal },
+      );
 
       setLastTransport(result.transport);
       await queryClient.invalidateQueries({ queryKey: ["ai-conversation", convId] });
       await queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
     } catch (err) {
+      if (abortController.signal.aborted) {
+        return;
+      }
+      if (err instanceof AiStreamInterruptedError) {
+        if (convId) {
+          await queryClient.invalidateQueries({ queryKey: ["ai-conversation", convId] });
+          await queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
+        }
+        setErrorBanner(ui.ai.streamInterrupted);
+        return;
+      }
       if (err instanceof AiHttpError) {
         if (err.status === 503) setErrorBanner(ui.ai.errorUnavailable);
         else if (err.status === 429) setErrorBanner(ui.ai.errorRateLimit);
@@ -153,6 +179,9 @@ export default function CopilotScreen() {
         setErrorBanner(extractApiError(err, language).message);
       }
     } finally {
+      if (streamAbortRef.current === abortController) {
+        streamAbortRef.current = null;
+      }
       setStreaming(false);
       setActiveTools([]);
       setPendingUserText(null);
@@ -184,7 +213,7 @@ export default function CopilotScreen() {
           <Button
             variant="ai"
             size="sm"
-            disabled={createConvMutation.isPending}
+            disabled={createConvMutation.isPending || streaming}
             onPress={() => createConvMutation.mutate(undefined)}
           >
             <Plus size={13} color="#090c12" />
@@ -337,7 +366,9 @@ export default function CopilotScreen() {
               >
                 <Pressable
                   className="flex-1 pr-2"
+                  disabled={streaming}
                   onPress={() => {
+                    if (streaming) return;
                     setActiveConvId(conv.id);
                     setConvSheetOpen(false);
                   }}
@@ -347,7 +378,10 @@ export default function CopilotScreen() {
                   </Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => deleteConvMutation.mutate(conv.id)}
+                  disabled={streaming || deleteConvMutation.isPending}
+                  onPress={() => {
+                    if (!streaming) deleteConvMutation.mutate(conv.id);
+                  }}
                   className="rounded-lg p-1.5"
                 >
                   <Trash2 size={14} color="#f43f5e" />

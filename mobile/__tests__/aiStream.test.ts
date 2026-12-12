@@ -1,5 +1,6 @@
 import {
   AiHttpError,
+  AiStreamInterruptedError,
   createSseFrameParser,
   sendAiMessageWithFallback,
   type AiTurnResponse,
@@ -95,6 +96,50 @@ describe("AI Copilot SSE parser & JSON fallback", () => {
         },
       ),
     ).rejects.toThrow(AiHttpError);
+
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("does not double-POST via JSON fallback when HTTP 200 SSE stream ends without a done frame", async () => {
+    const mockFetch = jest.fn();
+    await expect(
+      sendAiMessageWithFallback(
+        "conv-1",
+        "Check balance",
+        {},
+        {
+          baseUrl: "http://localhost:8000",
+          sseRunner: async () => ({
+            status: 200,
+            turn: null,
+            contentType: "text/event-stream",
+            rawBody: 'event: token\ndata: {"delta":"Partial"}\n\n',
+          }),
+          fetchImpl: mockFetch as unknown as typeof fetch,
+        },
+      ),
+    ).rejects.toThrow(AiStreamInterruptedError);
+
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("aborts cleanly without falling back when AbortSignal is already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const mockFetch = jest.fn();
+
+    await expect(
+      sendAiMessageWithFallback(
+        "conv-1",
+        "Check balance",
+        {},
+        {
+          baseUrl: "http://localhost:8000",
+          fetchImpl: mockFetch as unknown as typeof fetch,
+          signal: controller.signal,
+        },
+      ),
+    ).rejects.toThrow("Aborted");
 
     expect(mockFetch).not.toHaveBeenCalled();
   });

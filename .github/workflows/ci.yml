@@ -107,6 +107,9 @@ jobs:
       - name: Frontend ESLint
         run: npm run lint:frontend
 
+      - name: Frontend Vitest unit tests
+        run: npm run test:frontend
+
       - name: Frontend production build
         run: npm run build:frontend
 

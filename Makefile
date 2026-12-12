@@ -44,13 +44,16 @@ lint-mobile: ## Run mobile TypeScript typecheck and ESLint
 format: ## Auto-format backend code with ruff
 	cd backend && uv run ruff check --fix . && uv run ruff format .
 
-test: test-backend test-shared test-mobile ## Run backend pytest, @joddi/shared, and mobile Jest tests
+test: test-backend test-shared test-frontend test-mobile ## Run backend pytest, @joddi/shared, frontend Vitest, and mobile Jest tests
 
 test-backend: ## Run pytest in backend/
 	cd backend && uv run pytest
 
 test-shared: ## Run @joddi/shared unit tests
 	npm run test:shared
+
+test-frontend: ## Run frontend Vitest unit tests
+	npm run test:frontend
 
 test-mobile: ## Run mobile Jest + React Native Testing Library tests
 	npm run test:mobile

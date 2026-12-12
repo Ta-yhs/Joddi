@@ -86,7 +86,16 @@ export default function LoginScreen() {
           </View>
 
           <View>
-            <FieldLabel>{ui.auth.password}</FieldLabel>
+            <View className="flex-row items-center justify-between">
+              <FieldLabel>{ui.auth.password}</FieldLabel>
+              <Link href="/(auth)/forgot-password" asChild>
+                <Pressable accessibilityRole="link">
+                  <Text className="mb-1.5 text-xs font-semibold text-link">
+                    {ui.auth.forgotPasswordLink}
+                  </Text>
+                </Pressable>
+              </Link>
+            </View>
             <Input
               testID="login-password-input"
               value={password}

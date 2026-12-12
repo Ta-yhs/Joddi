@@ -55,7 +55,7 @@ export class IdempotencyController {
 
   completeFailure(errorCode?: string): { keyRetained: boolean } {
     this.inFlight = false;
-    if (errorCode === "IDEMPOTENCY_PAYLOAD_MISMATCH") {
+    if (errorCode === "IDEMPOTENCY_PAYLOAD_MISMATCH" || errorCode === "FX_RATE_SLIPPAGE") {
       this.key = null;
       this.fingerprint = null;
       return { keyRetained: false };
