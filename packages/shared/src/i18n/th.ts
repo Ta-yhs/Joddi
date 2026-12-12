@@ -37,6 +37,8 @@ export const th: TranslationDictionary = {
     WITHDRAWAL: "ถอนเงินจำลอง",
     TRANSFER: "โอนเงิน",
     REVERSAL: "ย้อนรายการ",
+    FEE: "ค่าธรรมเนียม",
+    INTEREST: "ดอกเบี้ยรับ",
   },
   transactionStatus: {
     PENDING: "รอดำเนินการ",

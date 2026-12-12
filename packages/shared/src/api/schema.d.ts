@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Liveness probe */
+        /**
+         * Health Check
+         * @description Process liveness probe.
+         */
         get: operations["healthCheck"];
         put?: never;
         post?: never;
@@ -28,7 +31,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Readiness probe (checks PostgreSQL; Redis is non-fatal) */
+        /**
+         * Readiness Check
+         * @description Readiness probe verifying PostgreSQL connectivity (Redis is non-fatal).
+         */
         get: operations["readinessCheck"];
         put?: never;
         post?: never;
@@ -47,7 +53,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Register a new customer account */
+        /** Register Customer */
         post: operations["registerCustomer"];
         delete?: never;
         options?: never;
@@ -64,7 +70,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Authenticate user (Web sets httpOnly cookies + CSRF; Mobile with X-Client-Type=mobile returns JSON token pair) */
+        /** Login User */
         post: operations["loginUser"];
         delete?: never;
         options?: never;
@@ -81,7 +87,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Rotate refresh token and issue new access token (Cookie+CSRF for Web; JSON body for Mobile) */
+        /** Refresh Session */
         post: operations["refreshSession"];
         delete?: never;
         options?: never;
@@ -98,8 +104,161 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke active token family and clear cookies (if Web) */
+        /** Logout User */
         post: operations["logoutUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Mfa Status */
+        get: operations["getMfaStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/totp/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Setup Totp Mfa */
+        post: operations["setupTotpMfa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/totp/verify-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify Totp Mfa Setup */
+        post: operations["verifyTotpMfaSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/totp/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable Totp Mfa */
+        post: operations["disableTotpMfa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/step-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify Mfa Step Up */
+        post: operations["verifyMfaStepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify Email */
+        post: operations["verifyEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/resend-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resend Verification Email */
+        post: operations["resendVerificationEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/forgot-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Forgot Password */
+        post: operations["forgotPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset Password */
+        post: operations["resetPassword"];
         delete?: never;
         options?: never;
         head?: never;
@@ -113,14 +272,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get current authenticated user profile */
+        /** Get Current User Profile */
         get: operations["getCurrentUser"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Update profile preferences (display_name, preferred_language, timezone) */
+        /** Update Current User Profile */
         patch: operations["updateCurrentUser"];
         trace?: never;
     };
@@ -131,10 +290,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List own accounts with per-currency totals */
+        /** List Accounts */
         get: operations["listAccounts"];
         put?: never;
-        /** Open a new customer account (max 5 open accounts) */
+        /** Create Account */
         post: operations["createAccount"];
         delete?: never;
         options?: never;
@@ -149,7 +308,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Resolve masked recipient display name and currency by account number */
+        /** Lookup Account Recipient */
         get: operations["lookupAccountRecipient"];
         put?: never;
         post?: never;
@@ -166,8 +325,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get account details and daily outgoing limit usage */
+        /** Get Account Detail */
         get: operations["getAccountDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/{account_id}/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Account Holds */
+        get: operations["listAccountHolds"];
         put?: never;
         post?: never;
         delete?: never;
@@ -185,7 +361,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Close an account with zero balance */
+        /** Close Account */
         post: operations["closeAccount"];
         delete?: never;
         options?: never;
@@ -202,7 +378,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Execute a simulated deposit */
+        /** Create Deposit */
         post: operations["createDeposit"];
         delete?: never;
         options?: never;
@@ -219,7 +395,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Execute a simulated withdrawal */
+        /** Create Withdrawal */
         post: operations["createWithdrawal"];
         delete?: never;
         options?: never;
@@ -236,7 +412,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Execute a same-currency transfer */
+        /** Create Transfer */
         post: operations["createTransfer"];
         delete?: never;
         options?: never;
@@ -251,7 +427,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List own transactions with filtering and cursor pagination */
+        /** List Transactions */
         get: operations["listTransactions"];
         put?: never;
         post?: never;
@@ -268,7 +444,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get complete transaction receipt and linked reversal details */
+        /** Get Transaction Detail */
         get: operations["getTransactionDetail"];
         put?: never;
         post?: never;
@@ -278,6 +454,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fx/rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Exchange Rates */
+        get: operations["listExchangeRates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fx/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Fx Quote */
+        get: operations["getFxQuote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/beneficiaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Beneficiaries */
+        get: operations["listBeneficiaries"];
+        put?: never;
+        /** Create Beneficiary */
+        post: operations["createBeneficiary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/beneficiaries/{beneficiary_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Beneficiary */
+        delete: operations["deleteBeneficiary"];
+        options?: never;
+        head?: never;
+        /** Update Beneficiary */
+        patch: operations["updateBeneficiary"];
+        trace?: never;
+    };
+    "/api/v1/scheduled-transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Scheduled Transfers */
+        get: operations["listScheduledTransfers"];
+        put?: never;
+        /** Create Scheduled Transfer */
+        post: operations["createScheduledTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scheduled-transfers/{schedule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Scheduled Transfer */
+        patch: operations["updateScheduledTransfer"];
+        trace?: never;
+    };
     "/api/v1/ai/conversations": {
         parameters: {
             query?: never;
@@ -285,10 +566,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List own non-expired AI conversations */
+        /** List Ai Conversations */
         get: operations["listAiConversations"];
         put?: never;
-        /** Start a new AI finance assistant conversation */
+        /** Create Ai Conversation */
         post: operations["createAiConversation"];
         delete?: never;
         options?: never;
@@ -303,11 +584,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get conversation metadata and message history */
+        /** Get Ai Conversation */
         get: operations["getAiConversation"];
         put?: never;
         post?: never;
-        /** Delete a conversation and its messages */
+        /** Delete Ai Conversation */
         delete: operations["deleteAiConversation"];
         options?: never;
         head?: never;
@@ -323,7 +604,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send a message to the read-only AI assistant (supports SSE streaming or JSON) */
+        /** Send Ai Message */
         post: operations["sendAiMessage"];
         delete?: never;
         options?: never;
@@ -338,7 +619,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search platform transactions (ADMIN only) */
+        /** Admin List Transactions */
         get: operations["adminListTransactions"];
         put?: never;
         post?: never;
@@ -357,7 +638,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Post a compensating reversal journal for a COMPLETED transaction (ADMIN only) */
+        /** Admin Reverse Transaction */
         post: operations["adminReverseTransaction"];
         delete?: never;
         options?: never;
@@ -374,7 +655,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Freeze an ACTIVE customer account (ADMIN only) */
+        /** Admin Freeze Account */
         post: operations["adminFreezeAccount"];
         delete?: never;
         options?: never;
@@ -391,7 +672,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Unfreeze a FROZEN customer account (ADMIN only) */
+        /** Admin Unfreeze Account */
         post: operations["adminUnfreezeAccount"];
         delete?: never;
         options?: never;
@@ -406,10 +687,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List reconciliation runs (ADMIN only) */
+        /** Admin List Reconciliations */
         get: operations["adminListReconciliations"];
         put?: never;
-        /** Run on-demand ledger reconciliation checking invariants I-1 to I-3 (ADMIN only) */
+        /** Admin Trigger Reconciliation */
         post: operations["adminTriggerReconciliation"];
         delete?: never;
         options?: never;
@@ -424,7 +705,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get detailed reconciliation report (ADMIN only) */
+        /** Admin Get Reconciliation */
         get: operations["adminGetReconciliation"];
         put?: never;
         post?: never;
@@ -441,10 +722,147 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Browse append-only audit logs (ADMIN only) */
+        /** Admin List Audit Logs */
         get: operations["adminListAuditLogs"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/exchange-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Admin Update Exchange Rate */
+        put: operations["adminUpdateExchangeRate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/scheduled-transfers/process-due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Process Due Scheduled Transfers */
+        post: operations["adminProcessDueScheduledTransfers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin List Accounts */
+        get: operations["adminListAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/{account_id}/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin List Account Holds */
+        get: operations["adminListAccountHolds"];
+        put?: never;
+        /** Admin Place Account Hold */
+        post: operations["adminPlaceAccountHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/holds/{hold_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Release Account Hold */
+        post: operations["adminReleaseAccountHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/holds/{hold_id}/capture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Capture Account Hold */
+        post: operations["adminCaptureAccountHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/{account_id}/fees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Charge Account Fee */
+        post: operations["adminChargeAccountFee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/interest/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Run Interest */
+        post: operations["adminRunInterest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -456,345 +874,1190 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
-         * @default web
+         * AIMessageRole
          * @enum {string}
          */
-        ClientType: "web" | "mobile";
-        /** @enum {string} */
-        UserRole: "CUSTOMER" | "ADMIN";
-        /** @enum {string} */
-        UserStatus: "ACTIVE" | "SUSPENDED";
-        /** @enum {string} */
-        LanguageCode: "en" | "th";
-        /** @enum {string} */
-        CurrencyCode: "LAK" | "USD" | "THB";
-        /** @enum {string} */
-        AccountStatus: "ACTIVE" | "FROZEN" | "CLOSED";
-        /** @enum {string} */
-        TransactionType: "DEPOSIT" | "WITHDRAWAL" | "TRANSFER" | "REVERSAL";
-        /** @enum {string} */
-        TransactionStatus: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED" | "REVERSED";
-        /** @enum {string} */
-        TransactionCategory: "FOOD" | "TRANSPORT" | "SHOPPING" | "BILLS" | "SALARY" | "TRANSFER" | "OTHER";
-        /** @enum {string} */
-        AiMessageRole: "USER" | "ASSISTANT";
-        /** @enum {string} */
-        ReconciliationRunType: "NIGHTLY" | "ON_DEMAND";
-        /** @enum {string} */
-        ReconciliationStatus: "PASSED" | "DISCREPANCY" | "FAILED";
-        /** @enum {string} */
-        AuditResult: "SUCCESS" | "FAILURE" | "DENIED";
-        /** @description Positive decimal string matching currency minor-unit precision */
-        DecimalAmount: string;
-        PaginationMeta: {
-            limit: number;
-            next_cursor: string | null;
-            has_more: boolean;
-        };
-        ErrorEnvelope: {
-            error: {
-                code: string;
-                message: string;
-                details?: {
-                    [key: string]: unknown;
-                } | null;
-            };
-            /** Format: uuid */
-            request_id: string;
-            /** Format: date-time */
-            timestamp: string;
-        };
-        RegisterRequest: {
-            /** Format: email */
-            email: string;
-            password: string;
-            display_name: string;
-            preferred_language?: components["schemas"]["LanguageCode"];
-            /** @default Asia/Vientiane */
-            timezone: string;
-        };
-        LoginRequest: {
-            /** Format: email */
-            email: string;
-            password: string;
-        };
-        UserResponse: {
-            /** Format: uuid */
+        AIMessageRole: "USER" | "ASSISTANT";
+        /** AccountDetailResponse */
+        AccountDetailResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
             id: string;
-            /** Format: email */
-            email: string;
-            display_name: string;
-            role: components["schemas"]["UserRole"];
-            preferred_language: components["schemas"]["LanguageCode"];
-            timezone: string;
-            status: components["schemas"]["UserStatus"];
-            /** Format: date-time */
-            created_at: string;
-        };
-        MobileTokenPair: {
-            /** @description Signed JWT access token (15-minute lifetime) */
-            access_token: string;
-            /** @description Opaque rotating refresh token (7-day lifetime) */
-            refresh_token: string;
-            /** @enum {string} */
-            token_type: "bearer";
-            /** @example 900 */
-            expires_in: number;
-        };
-        LoginResponse: {
-            user: components["schemas"]["UserResponse"];
-            /** @example 900 */
-            access_token_expires_in: number;
-            /** @description Returned exclusively when X-Client-Type is set to mobile */
-            tokens?: components["schemas"]["MobileTokenPair"];
-        };
-        RefreshRequest: {
-            /** @description Required when X-Client-Type is mobile; omitted by web cookie clients */
-            refresh_token?: string;
-        };
-        RefreshResponse: {
-            /** @example 900 */
-            access_token_expires_in: number;
-            /** @description Returned exclusively when X-Client-Type is set to mobile */
-            tokens?: components["schemas"]["MobileTokenPair"];
-        };
-        LogoutRequest: {
-            /** @description Optional mobile refresh token to ensure immediate token-family revocation */
-            refresh_token?: string;
-        };
-        UpdateUserRequest: {
-            display_name?: string;
-            preferred_language?: components["schemas"]["LanguageCode"];
-            timezone?: string;
-        };
-        CreateAccountRequest: {
-            currency_code: components["schemas"]["CurrencyCode"];
-        };
-        AccountResponse: {
-            /** Format: uuid */
-            id: string;
+            /** Account Number */
             account_number: string;
             currency_code: components["schemas"]["CurrencyCode"];
             status: components["schemas"]["AccountStatus"];
-            ledger_balance: components["schemas"]["DecimalAmount"];
-            /** @constant */
+            /** Ledger Balance */
+            ledger_balance: string;
+            /** Held Balance */
+            held_balance: string;
+            /** Available Balance */
+            available_balance: string;
+            /**
+             * Annual Interest Rate Bps
+             * @default 150
+             */
+            annual_interest_rate_bps: number;
+            /**
+             * Simulated
+             * @default true
+             * @constant
+             */
             simulated: true;
-            /** Format: date-time */
+            /**
+             * Created At
+             * Format: date-time
+             */
             created_at: string;
-            /** Format: date-time */
+            /** Closed At */
             closed_at?: string | null;
+            limits: components["schemas"]["AccountLimitsResponse"];
         };
+        /** AccountHoldListResponse */
+        AccountHoldListResponse: {
+            /** Items */
+            items: components["schemas"]["AccountHoldResponse"][];
+            /** Held Balance */
+            held_balance: string;
+            currency_code: components["schemas"]["CurrencyCode"];
+        };
+        /** AccountHoldResponse */
+        AccountHoldResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Amount */
+            amount: string;
+            currency_code: components["schemas"]["CurrencyCode"];
+            /** Reason */
+            reason: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ACTIVE" | "RELEASED" | "CAPTURED" | "EXPIRED";
+            /** Expires At */
+            expires_at?: string | null;
+            /** Released At */
+            released_at?: string | null;
+            /** Captured Transaction Id */
+            captured_transaction_id?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AccountLimitsResponse */
+        AccountLimitsResponse: {
+            /** Per Transaction Max */
+            per_transaction_max: string;
+            /** Daily Outgoing Max */
+            daily_outgoing_max: string;
+            /** Daily Outgoing Used */
+            daily_outgoing_used: string;
+            /** Daily Outgoing Remaining */
+            daily_outgoing_remaining: string;
+            /** Simulated Deposit Max */
+            simulated_deposit_max: string;
+        };
+        /** AccountListResponse */
         AccountListResponse: {
+            /** Accounts */
             accounts: components["schemas"]["AccountResponse"][];
+            /** Totals By Currency */
             totals_by_currency: {
-                [key: string]: components["schemas"]["DecimalAmount"];
+                [key: string]: string;
             };
-            /** @constant */
+            /**
+             * Simulated
+             * @default true
+             * @constant
+             */
             simulated: true;
         };
-        AccountDetailResponse: components["schemas"]["AccountResponse"] & {
-            limits: {
-                per_transaction_max: components["schemas"]["DecimalAmount"];
-                daily_outgoing_max: components["schemas"]["DecimalAmount"];
-                daily_outgoing_used: components["schemas"]["DecimalAmount"];
-                daily_outgoing_remaining: components["schemas"]["DecimalAmount"];
-                simulated_deposit_max: components["schemas"]["DecimalAmount"];
-            };
-        };
+        /** AccountLookupResponse */
         AccountLookupResponse: {
+            /** Account Number */
             account_number: string;
             currency_code: components["schemas"]["CurrencyCode"];
+            /** Recipient Display Name */
             recipient_display_name: string;
+            /** Can Receive */
             can_receive: boolean;
         };
-        DepositRequest: {
-            /** Format: uuid */
-            destination_account_id: string;
-            amount: components["schemas"]["DecimalAmount"];
-            currency_code: components["schemas"]["CurrencyCode"];
-            category: components["schemas"]["TransactionCategory"];
-            memo?: string | null;
-        };
-        WithdrawalRequest: {
-            /** Format: uuid */
-            source_account_id: string;
-            amount: components["schemas"]["DecimalAmount"];
-            currency_code: components["schemas"]["CurrencyCode"];
-            category: components["schemas"]["TransactionCategory"];
-            memo?: string | null;
-        };
-        TransferRequest: {
-            /** Format: uuid */
-            source_account_id: string;
-            destination_account_number: string;
-            amount: components["schemas"]["DecimalAmount"];
-            currency_code: components["schemas"]["CurrencyCode"];
-            category: components["schemas"]["TransactionCategory"];
-            memo?: string | null;
-        };
-        TransactionResponse: {
-            /** Format: uuid */
+        /** AccountResponse */
+        AccountResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
             id: string;
-            type: components["schemas"]["TransactionType"];
-            status: components["schemas"]["TransactionStatus"];
-            /** Format: uuid */
-            source_account_id?: string | null;
-            /** Format: uuid */
-            destination_account_id?: string | null;
-            amount: components["schemas"]["DecimalAmount"];
+            /** Account Number */
+            account_number: string;
             currency_code: components["schemas"]["CurrencyCode"];
-            category: components["schemas"]["TransactionCategory"];
-            memo?: string | null;
-            /** Format: uuid */
-            reversed_transaction_id?: string | null;
-            failure_reason?: string | null;
-            reversal_reason?: string | null;
-            /** @constant */
+            status: components["schemas"]["AccountStatus"];
+            /** Ledger Balance */
+            ledger_balance: string;
+            /** Held Balance */
+            held_balance: string;
+            /** Available Balance */
+            available_balance: string;
+            /**
+             * Annual Interest Rate Bps
+             * @default 150
+             */
+            annual_interest_rate_bps: number;
+            /**
+             * Simulated
+             * @default true
+             * @constant
+             */
             simulated: true;
-            /** Format: date-time */
+            /**
+             * Created At
+             * Format: date-time
+             */
             created_at: string;
-            /** Format: date-time */
-            completed_at?: string | null;
+            /** Closed At */
+            closed_at?: string | null;
         };
-        TransactionDetailResponse: components["schemas"]["TransactionResponse"] & {
-            source_account_number_masked?: string | null;
-            destination_account_number_masked?: string | null;
-            /** Format: uuid */
-            reversal_transaction_id?: string | null;
-            journal_entry?: {
-                /** Format: uuid */
-                id?: string;
-                /** Format: date-time */
-                posted_at?: string;
-            } | null;
+        /**
+         * AccountStatus
+         * @enum {string}
+         */
+        AccountStatus: "ACTIVE" | "FROZEN" | "CLOSED";
+        /** AdminReasonRequest */
+        AdminReasonRequest: {
+            /** Reason */
+            reason: string;
         };
-        PaginatedTransactions: {
-            items: components["schemas"]["TransactionResponse"][];
-            pagination: components["schemas"]["PaginationMeta"];
-        };
-        CreateConversationRequest: {
-            title?: string;
-            language?: components["schemas"]["LanguageCode"];
-        };
-        ConversationSummary: {
-            /** Format: uuid */
-            id: string;
-            title: string;
-            language: components["schemas"]["LanguageCode"];
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-            /** Format: date-time */
-            expires_at: string;
-        };
+        /** AiMessageResponse */
         AiMessageResponse: {
-            /** Format: uuid */
+            /**
+             * Id
+             * Format: uuid
+             */
             id: string;
-            role: components["schemas"]["AiMessageRole"];
+            role: components["schemas"]["AIMessageRole"];
+            /** Content */
             content: string;
+            /** Tools Used */
             tools_used?: string[] | null;
-            data_period?: {
-                /** Format: date */
-                from_date?: string;
-                /** Format: date */
-                to_date?: string;
-            } | null;
-            /** @enum {string|null} */
-            validation_status?: "VERIFIED" | "FALLBACK" | "NOT_APPLICABLE" | null;
-            /** Format: date-time */
+            data_period?: components["schemas"]["DataPeriodResponse"] | null;
+            /** Validation Status */
+            validation_status?: ("VERIFIED" | "FALLBACK" | "NOT_APPLICABLE") | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
             created_at: string;
         };
-        ConversationDetail: components["schemas"]["ConversationSummary"] & {
-            messages: components["schemas"]["AiMessageResponse"][];
-        };
-        PaginatedConversations: {
-            items: components["schemas"]["ConversationSummary"][];
-            pagination: components["schemas"]["PaginationMeta"];
-        };
-        SendAiMessageRequest: {
-            content: string;
-        };
+        /** AiTurnResponse */
         AiTurnResponse: {
-            /** Format: uuid */
+            /**
+             * User Message Id
+             * Format: uuid
+             */
             user_message_id: string;
             assistant_message: components["schemas"]["AiMessageResponse"];
         };
-        AdminReasonRequest: {
-            reason: string;
+        /** AuditLogEntry */
+        AuditLogEntry: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Actor Id */
+            actor_id?: string | null;
+            /** Actor Role */
+            actor_role: string;
+            /** Action */
+            action: string;
+            /** Target Type */
+            target_type: string;
+            /** Target Id */
+            target_id: string;
+            result: components["schemas"]["AuditResult"];
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Source Ip */
+            source_ip?: string | null;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
+        /**
+         * AuditResult
+         * @enum {string}
+         */
+        AuditResult: "SUCCESS" | "FAILURE" | "DENIED";
+        /** BeneficiaryListResponse */
+        BeneficiaryListResponse: {
+            /** Items */
+            items: components["schemas"]["BeneficiaryResponse"][];
+        };
+        /** BeneficiaryResponse */
+        BeneficiaryResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Account Number */
+            account_number: string;
+            /** Nickname */
+            nickname: string;
+            /** Recipient Display Name */
+            recipient_display_name: string;
+            currency_code: components["schemas"]["CurrencyCode"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ChargeFeeRequest */
+        ChargeFeeRequest: {
+            /** Amount */
+            amount: string;
+            /** Description */
+            description: string;
+        };
+        /** ConversationDetail */
+        ConversationDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            language: components["schemas"]["LanguageCode"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Messages */
+            messages: components["schemas"]["AiMessageResponse"][];
+        };
+        /** ConversationSummary */
+        ConversationSummary: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            language: components["schemas"]["LanguageCode"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** CreateAccountRequest */
+        CreateAccountRequest: {
+            currency_code: components["schemas"]["CurrencyCode"];
+        };
+        /** CreateBeneficiaryRequest */
+        CreateBeneficiaryRequest: {
+            /** Account Number */
+            account_number: string;
+            /** Nickname */
+            nickname: string;
+        };
+        /** CreateConversationRequest */
+        CreateConversationRequest: {
+            /** Title */
+            title?: string | null;
+            language?: components["schemas"]["LanguageCode"] | null;
+        };
+        /** CreateScheduledTransferRequest */
+        CreateScheduledTransferRequest: {
+            /**
+             * Source Account Id
+             * Format: uuid
+             */
+            source_account_id: string;
+            /** Destination Account Number */
+            destination_account_number: string;
+            /** Amount */
+            amount: string;
+            currency_code: components["schemas"]["CurrencyCode"];
+            /** @default TRANSFER */
+            category: components["schemas"]["TransactionCategory"];
+            /**
+             * Schedule Type
+             * @enum {string}
+             */
+            schedule_type: "ONE_TIME" | "MONTHLY";
+            /** Scheduled At */
+            scheduled_at?: string | null;
+            /** Day Of Month */
+            day_of_month?: number | null;
+            /** Description */
+            description?: string | null;
+        };
+        /**
+         * CurrencyCode
+         * @enum {string}
+         */
+        CurrencyCode: "LAK" | "USD" | "THB";
+        /** DataPeriodResponse */
+        DataPeriodResponse: {
+            /**
+             * From Date
+             * Format: date
+             */
+            from_date: string;
+            /**
+             * To Date
+             * Format: date
+             */
+            to_date: string;
+        };
+        /** DepositRequest */
+        DepositRequest: {
+            /** Amount */
+            amount: string;
+            currency_code: components["schemas"]["CurrencyCode"];
+            category: components["schemas"]["TransactionCategory"];
+            /** Memo */
+            memo?: string | null;
+            /**
+             * Destination Account Id
+             * Format: uuid
+             */
+            destination_account_id: string;
+        };
+        /** ExchangeRateListResponse */
+        ExchangeRateListResponse: {
+            /** Rates */
+            rates: components["schemas"]["ExchangeRateResponse"][];
+        };
+        /** ExchangeRateResponse */
+        ExchangeRateResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            base_currency: components["schemas"]["CurrencyCode"];
+            quote_currency: components["schemas"]["CurrencyCode"];
+            /** Rate */
+            rate: string;
+            /** Spread Bps */
+            spread_bps: number;
+            /**
+             * Effective At
+             * Format: date-time
+             */
+            effective_at: string;
+        };
+        /** ForgotPasswordRequest */
+        ForgotPasswordRequest: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+        };
+        /** FxQuoteResponse */
+        FxQuoteResponse: {
+            from_currency: components["schemas"]["CurrencyCode"];
+            to_currency: components["schemas"]["CurrencyCode"];
+            /** Source Amount */
+            source_amount: string;
+            /** Destination Amount */
+            destination_amount: string;
+            /** Mid Rate */
+            mid_rate: string;
+            /** Effective Rate */
+            effective_rate: string;
+            /** Spread Bps */
+            spread_bps: number;
+            /** Rate Id */
+            rate_id?: string | null;
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HealthResponse */
+        HealthResponse: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "ok";
+        };
+        /** InterestAccrualResponse */
+        InterestAccrualResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** Principal Balance */
+            principal_balance: string;
+            /** Annual Rate Bps */
+            annual_rate_bps: number;
+            /** Interest Amount */
+            interest_amount: string;
+            currency_code: components["schemas"]["CurrencyCode"];
+            /** Transaction Id */
+            transaction_id?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** InterestRunRequest */
+        InterestRunRequest: {
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+        };
+        /** InterestRunResponse */
+        InterestRunResponse: {
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /** Processed Accounts */
+            processed_accounts: number;
+            /** Total Credited By Currency */
+            total_credited_by_currency: {
+                [key: string]: string;
+            };
+            /** Accruals */
+            accruals: components["schemas"]["InterestAccrualResponse"][];
+        };
+        /** JournalSummaryResponse */
+        JournalSummaryResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Posted At
+             * Format: date-time
+             */
+            posted_at: string;
+        };
+        /**
+         * LanguageCode
+         * @enum {string}
+         */
+        LanguageCode: "en" | "th";
+        /** LoginRequest */
+        LoginRequest: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Password */
+            password: string;
+        };
+        /** LoginResponse */
+        LoginResponse: {
+            user: components["schemas"]["UserResponse"];
+            /** Access Token Expires In */
+            access_token_expires_in: number;
+            tokens?: components["schemas"]["MobileTokenPair"] | null;
+        };
+        /** LogoutRequest */
+        LogoutRequest: {
+            /** Refresh Token */
+            refresh_token?: string | null;
+        };
+        /** MessageResponse */
+        MessageResponse: {
+            /** Message */
+            message: string;
+        };
+        /** MfaStatusResponse */
+        MfaStatusResponse: {
+            /** Totp Enabled */
+            totp_enabled: boolean;
+            /** Totp Verified At */
+            totp_verified_at?: string | null;
+            /** Backup Codes Remaining */
+            backup_codes_remaining: number;
+            /** Step Up Enabled */
+            step_up_enabled: boolean;
+            /** Thresholds By Currency */
+            thresholds_by_currency: {
+                [key: string]: string;
+            };
+        };
+        /** MfaStepUpRequest */
+        MfaStepUpRequest: {
+            /** Code */
+            code: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "TRANSFER" | "WITHDRAWAL" | "SCHEDULED_TRANSFER";
+            /** Amount */
+            amount: string;
+            currency_code: components["schemas"]["CurrencyCode"];
+        };
+        /** MfaStepUpResponse */
+        MfaStepUpResponse: {
+            /** Step Up Token */
+            step_up_token: string;
+            /** Expires In */
+            expires_in: number;
+        };
+        /** MfaTotpDisableRequest */
+        MfaTotpDisableRequest: {
+            /** Password */
+            password: string;
+            /** Code */
+            code: string;
+        };
+        /** MfaTotpSetupResponse */
+        MfaTotpSetupResponse: {
+            /** Secret */
+            secret: string;
+            /** Otpauth Uri */
+            otpauth_uri: string;
+            /** Issuer */
+            issuer: string;
+            /** Account Name */
+            account_name: string;
+        };
+        /** MfaTotpVerifyRequest */
+        MfaTotpVerifyRequest: {
+            /** Code */
+            code: string;
+        };
+        /** MfaTotpVerifyResponse */
+        MfaTotpVerifyResponse: {
+            /**
+             * Enabled
+             * @default true
+             * @constant
+             */
+            enabled: true;
+            /** Backup Codes */
+            backup_codes: string[];
+        };
+        /** MobileTokenPair */
+        MobileTokenPair: {
+            /** Access Token */
+            access_token: string;
+            /** Refresh Token */
+            refresh_token: string;
+            /**
+             * Token Type
+             * @default bearer
+             * @constant
+             */
+            token_type: "bearer";
+            /** Expires In */
+            expires_in: number;
+        };
+        /** PaginatedAuditLogs */
+        PaginatedAuditLogs: {
+            /** Items */
+            items: components["schemas"]["AuditLogEntry"][];
+            pagination: components["schemas"]["PaginationMeta"];
+        };
+        /** PaginatedConversations */
+        PaginatedConversations: {
+            /** Items */
+            items: components["schemas"]["ConversationSummary"][];
+            pagination: components["schemas"]["PaginationMeta"];
+        };
+        /** PaginatedReconciliations */
+        PaginatedReconciliations: {
+            /** Items */
+            items: components["schemas"]["ReconciliationRunResponse"][];
+            pagination: components["schemas"]["PaginationMeta"];
+        };
+        /** PaginatedTransactions */
+        PaginatedTransactions: {
+            /** Items */
+            items: components["schemas"]["TransactionResponse"][];
+            pagination: components["schemas"]["PaginationMeta"];
+        };
+        /** PaginationMeta */
+        PaginationMeta: {
+            /** Limit */
+            limit: number;
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Has More */
+            has_more: boolean;
+        };
+        /** PlaceHoldRequest */
+        PlaceHoldRequest: {
+            /** Amount */
+            amount: string;
+            /** Reason */
+            reason: string;
+            /** Expires At */
+            expires_at?: string | null;
+        };
+        /** ProcessDueScheduledResponse */
+        ProcessDueScheduledResponse: {
+            /** Processed */
+            processed: number;
+            /** Succeeded */
+            succeeded: number;
+            /** Failed */
+            failed: number;
+            /** Skipped */
+            skipped: number;
+        };
+        /** ReadinessResponse */
+        ReadinessResponse: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "degraded";
+            /**
+             * Database
+             * @enum {string}
+             */
+            database: "up" | "down";
+            /**
+             * Redis
+             * @enum {string}
+             */
+            redis: "up" | "down";
+        };
+        /** ReconciliationRunResponse */
+        ReconciliationRunResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Triggered By User Id */
+            triggered_by_user_id?: string | null;
+            run_type: components["schemas"]["ReconciliationRunType"];
+            status: components["schemas"]["ReconciliationStatus"];
+            /** Checks Summary */
+            checks_summary: {
+                [key: string]: unknown;
+            };
+            /** Discrepancies */
+            discrepancies?: {
+                [key: string]: unknown;
+            }[] | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Completed At */
+            completed_at?: string | null;
+        };
+        /**
+         * ReconciliationRunType
+         * @enum {string}
+         */
+        ReconciliationRunType: "NIGHTLY" | "ON_DEMAND";
+        /**
+         * ReconciliationStatus
+         * @enum {string}
+         */
+        ReconciliationStatus: "PASSED" | "DISCREPANCY" | "FAILED";
+        /** RefreshRequest */
+        RefreshRequest: {
+            /** Refresh Token */
+            refresh_token?: string | null;
+        };
+        /** RefreshResponse */
+        RefreshResponse: {
+            /** Access Token Expires In */
+            access_token_expires_in: number;
+            tokens?: components["schemas"]["MobileTokenPair"] | null;
+        };
+        /** RegisterRequest */
+        RegisterRequest: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Password */
+            password: string;
+            /** Display Name */
+            display_name: string;
+            /** @default en */
+            preferred_language: components["schemas"]["LanguageCode"];
+            /**
+             * Timezone
+             * @default Asia/Vientiane
+             */
+            timezone: string;
+        };
+        /** RegisterResponse */
+        RegisterResponse: {
+            user: components["schemas"]["UserResponse"];
+        };
+        /** ResendVerificationRequest */
+        ResendVerificationRequest: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+        };
+        /** ResetPasswordRequest */
+        ResetPasswordRequest: {
+            /** Token */
+            token: string;
+            /** New Password */
+            new_password: string;
+        };
+        /** ReversalResponse */
         ReversalResponse: {
             reversal_transaction: components["schemas"]["TransactionResponse"];
             original_transaction_status: components["schemas"]["TransactionStatus"];
         };
-        ReconciliationRunResponse: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            triggered_by_user_id?: string | null;
-            run_type: components["schemas"]["ReconciliationRunType"];
-            status: components["schemas"]["ReconciliationStatus"];
-            checks_summary: {
-                [key: string]: unknown;
-            };
-            discrepancies?: {
-                [key: string]: unknown;
-            }[] | null;
-            /** Format: date-time */
-            started_at: string;
-            /** Format: date-time */
-            completed_at: string;
+        /** ScheduledTransferListResponse */
+        ScheduledTransferListResponse: {
+            /** Items */
+            items: components["schemas"]["ScheduledTransferResponse"][];
         };
-        PaginatedReconciliations: {
-            items: components["schemas"]["ReconciliationRunResponse"][];
-            pagination: components["schemas"]["PaginationMeta"];
-        };
-        AuditLogEntry: {
-            /** Format: uuid */
+        /** ScheduledTransferResponse */
+        ScheduledTransferResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
             id: string;
-            /** Format: uuid */
-            actor_id?: string | null;
-            actor_role: string;
-            action: string;
-            target_type: string;
-            target_id: string;
-            result: components["schemas"]["AuditResult"];
-            /** Format: uuid */
-            request_id: string;
-            source_ip?: string | null;
-            details?: {
-                [key: string]: unknown;
-            } | null;
-            /** Format: date-time */
+            /**
+             * Source Account Id
+             * Format: uuid
+             */
+            source_account_id: string;
+            /** Destination Account Number */
+            destination_account_number: string;
+            /** Amount */
+            amount: string;
+            currency_code: components["schemas"]["CurrencyCode"];
+            category: components["schemas"]["TransactionCategory"];
+            /**
+             * Schedule Type
+             * @enum {string}
+             */
+            schedule_type: "ONE_TIME" | "MONTHLY";
+            /** Day Of Month */
+            day_of_month?: number | null;
+            /**
+             * Next Run At
+             * Format: date-time
+             */
+            next_run_at: string;
+            /** Last Run At */
+            last_run_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ACTIVE" | "PAUSED" | "COMPLETED" | "CANCELLED";
+            /** Description */
+            description?: string | null;
+            /** Failure Count */
+            failure_count: number;
+            /** Last Error */
+            last_error?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Recent Runs */
+            recent_runs?: components["schemas"]["ScheduledTransferRunResponse"][];
+        };
+        /** ScheduledTransferRunResponse */
+        ScheduledTransferRunResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Scheduled For
+             * Format: date-time
+             */
+            scheduled_for: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "PROCESSING" | "SUCCEEDED" | "FAILED";
+            /** Transaction Id */
+            transaction_id?: string | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Error Message */
+            error_message?: string | null;
+            /**
+             * Executed At
+             * Format: date-time
+             */
+            executed_at: string;
+        };
+        /** SendAiMessageRequest */
+        SendAiMessageRequest: {
+            /** Content */
+            content: string;
+        };
+        /**
+         * TransactionCategory
+         * @enum {string}
+         */
+        TransactionCategory: "FOOD" | "TRANSPORT" | "SHOPPING" | "BILLS" | "SALARY" | "TRANSFER" | "OTHER";
+        /** TransactionDetailResponse */
+        TransactionDetailResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            type: components["schemas"]["TransactionType"];
+            status: components["schemas"]["TransactionStatus"];
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /** Destination Account Id */
+            destination_account_id?: string | null;
+            /** Amount */
+            amount: string;
+            currency_code: components["schemas"]["CurrencyCode"];
+            /** Destination Amount */
+            destination_amount?: string | null;
+            destination_currency_code?: components["schemas"]["CurrencyCode"] | null;
+            /** Exchange Rate Applied */
+            exchange_rate_applied?: string | null;
+            category: components["schemas"]["TransactionCategory"];
+            /** Memo */
+            memo?: string | null;
+            /** Reversed Transaction Id */
+            reversed_transaction_id?: string | null;
+            /** Failure Reason */
+            failure_reason?: string | null;
+            /** Reversal Reason */
+            reversal_reason?: string | null;
+            /**
+             * Simulated
+             * @default true
+             * @constant
+             */
+            simulated: true;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Completed At */
+            completed_at?: string | null;
+            /** Source Account Number Masked */
+            source_account_number_masked?: string | null;
+            /** Destination Account Number Masked */
+            destination_account_number_masked?: string | null;
+            /** Reversal Transaction Id */
+            reversal_transaction_id?: string | null;
+            journal_entry?: components["schemas"]["JournalSummaryResponse"] | null;
+        };
+        /** TransactionResponse */
+        TransactionResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            type: components["schemas"]["TransactionType"];
+            status: components["schemas"]["TransactionStatus"];
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /** Destination Account Id */
+            destination_account_id?: string | null;
+            /** Amount */
+            amount: string;
+            currency_code: components["schemas"]["CurrencyCode"];
+            /** Destination Amount */
+            destination_amount?: string | null;
+            destination_currency_code?: components["schemas"]["CurrencyCode"] | null;
+            /** Exchange Rate Applied */
+            exchange_rate_applied?: string | null;
+            category: components["schemas"]["TransactionCategory"];
+            /** Memo */
+            memo?: string | null;
+            /** Reversed Transaction Id */
+            reversed_transaction_id?: string | null;
+            /** Failure Reason */
+            failure_reason?: string | null;
+            /** Reversal Reason */
+            reversal_reason?: string | null;
+            /**
+             * Simulated
+             * @default true
+             * @constant
+             */
+            simulated: true;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Completed At */
+            completed_at?: string | null;
+        };
+        /**
+         * TransactionStatus
+         * @enum {string}
+         */
+        TransactionStatus: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED" | "REVERSED";
+        /**
+         * TransactionType
+         * @enum {string}
+         */
+        TransactionType: "DEPOSIT" | "WITHDRAWAL" | "TRANSFER" | "REVERSAL" | "FEE" | "INTEREST";
+        /** TransferRequest */
+        TransferRequest: {
+            /** Amount */
+            amount: string;
+            currency_code: components["schemas"]["CurrencyCode"];
+            category: components["schemas"]["TransactionCategory"];
+            /** Memo */
+            memo?: string | null;
+            /**
+             * Source Account Id
+             * Format: uuid
+             */
+            source_account_id: string;
+            /** Destination Account Number */
+            destination_account_number: string;
+            /** Expected Rate */
+            expected_rate?: string | null;
+        };
+        /** UpdateBeneficiaryRequest */
+        UpdateBeneficiaryRequest: {
+            /** Nickname */
+            nickname: string;
+        };
+        /** UpdateExchangeRateRequest */
+        UpdateExchangeRateRequest: {
+            base_currency: components["schemas"]["CurrencyCode"];
+            quote_currency: components["schemas"]["CurrencyCode"];
+            /** Rate */
+            rate: string;
+            /**
+             * Spread Bps
+             * @default 0
+             */
+            spread_bps: number;
+        };
+        /** UpdateScheduledTransferRequest */
+        UpdateScheduledTransferRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "PAUSE" | "RESUME" | "CANCEL";
+        };
+        /** UpdateUserRequest */
+        UpdateUserRequest: {
+            /** Display Name */
+            display_name?: string | null;
+            preferred_language?: components["schemas"]["LanguageCode"] | null;
+            /** Timezone */
+            timezone?: string | null;
+        };
+        /** UserResponse */
+        UserResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Display Name */
+            display_name: string;
+            role: components["schemas"]["UserRole"];
+            preferred_language: components["schemas"]["LanguageCode"];
+            /** Timezone */
+            timezone: string;
+            status: components["schemas"]["UserStatus"];
+            /**
+             * Totp Enabled
+             * @default false
+             */
+            totp_enabled: boolean;
+            /**
+             * Email Verified
+             * @default false
+             */
+            email_verified: boolean;
+            /** Email Verified At */
+            email_verified_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
             created_at: string;
         };
-        PaginatedAuditLogs: {
-            items: components["schemas"]["AuditLogEntry"][];
-            pagination: components["schemas"]["PaginationMeta"];
+        /**
+         * UserRole
+         * @enum {string}
+         */
+        UserRole: "CUSTOMER" | "ADMIN";
+        /**
+         * UserStatus
+         * @enum {string}
+         */
+        UserStatus: "ACTIVE" | "SUSPENDED";
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
+        };
+        /** VerifyEmailRequest */
+        VerifyEmailRequest: {
+            /** Token */
+            token: string;
+        };
+        /** VerifyEmailResponse */
+        VerifyEmailResponse: {
+            /**
+             * Verified
+             * @default true
+             * @constant
+             */
+            verified: true;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+        };
+        /** WithdrawalRequest */
+        WithdrawalRequest: {
+            /** Amount */
+            amount: string;
+            currency_code: components["schemas"]["CurrencyCode"];
+            category: components["schemas"]["TransactionCategory"];
+            /** Memo */
+            memo?: string | null;
+            /**
+             * Source Account Id
+             * Format: uuid
+             */
+            source_account_id: string;
         };
     };
-    responses: {
-        /** @description Structured API error response */
-        ErrorResponse: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["ErrorEnvelope"];
-            };
-        };
-    };
-    parameters: {
-        /** @description Client authentication mode ('web' uses httpOnly cookies + CSRF; 'mobile' returns JSON Bearer/refresh tokens) */
-        ClientTypeHeader: components["schemas"]["ClientType"];
-        /** @description Client-generated UUID v4 unique per confirmed money-moving action */
-        IdempotencyKeyHeader: string;
-        AccountIdPath: string;
-        TransactionIdPath: string;
-        ConversationIdPath: string;
-        CursorQuery: string;
-        LimitQuery: number;
-    };
+    responses: never;
+    parameters: never;
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -810,16 +2073,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Service is alive */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        status: "ok";
-                    };
+                    "application/json": components["schemas"]["HealthResponse"];
                 };
             };
         };
@@ -833,29 +2093,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Service is ready */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        status: "ready" | "degraded";
-                        /** @enum {string} */
-                        database: "up" | "down";
-                        /** @enum {string} */
-                        redis: "up" | "down";
-                    };
-                };
-            };
-            /** @description Database unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
+                    "application/json": components["schemas"]["ReadinessResponse"];
                 };
             };
         };
@@ -873,29 +2117,30 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Customer registered */
+            /** @description Successful Response */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        user: components["schemas"]["UserResponse"];
-                    };
+                    "application/json": components["schemas"]["RegisterResponse"];
                 };
             };
-            409: components["responses"]["ErrorResponse"];
-            422: components["responses"]["ErrorResponse"];
-            429: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     loginUser: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description Client authentication mode ('web' uses httpOnly cookies + CSRF; 'mobile' returns JSON Bearer/refresh tokens) */
-                "X-Client-Type"?: components["parameters"]["ClientTypeHeader"];
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -905,7 +2150,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Authenticated */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -914,28 +2159,31 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
             };
-            401: components["responses"]["ErrorResponse"];
-            403: components["responses"]["ErrorResponse"];
-            429: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     refreshSession: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description Client authentication mode ('web' uses httpOnly cookies + CSRF; 'mobile' returns JSON Bearer/refresh tokens) */
-                "X-Client-Type"?: components["parameters"]["ClientTypeHeader"];
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["RefreshRequest"];
+                "application/json": components["schemas"]["RefreshRequest"] | null;
             };
         };
         responses: {
-            /** @description Token rotated */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -944,31 +2192,314 @@ export interface operations {
                     "application/json": components["schemas"]["RefreshResponse"];
                 };
             };
-            401: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     logoutUser: {
         parameters: {
             query?: never;
-            header?: {
-                /** @description Client authentication mode ('web' uses httpOnly cookies + CSRF; 'mobile' returns JSON Bearer/refresh tokens) */
-                "X-Client-Type"?: components["parameters"]["ClientTypeHeader"];
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["LogoutRequest"];
+                "application/json": components["schemas"]["LogoutRequest"] | null;
             };
         };
         responses: {
-            /** @description Logged out */
+            /** @description Successful Response */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getMfaStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaStatusResponse"];
+                };
+            };
+        };
+    };
+    setupTotpMfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaTotpSetupResponse"];
+                };
+            };
+        };
+    };
+    verifyTotpMfaSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaTotpVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaTotpVerifyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disableTotpMfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaTotpDisableRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verifyMfaStepUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaStepUpRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaStepUpResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verifyEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifyEmailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resendVerificationEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResendVerificationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forgotPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgotPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -981,7 +2512,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current user profile */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -990,7 +2521,6 @@ export interface operations {
                     "application/json": components["schemas"]["UserResponse"];
                 };
             };
-            401: components["responses"]["ErrorResponse"];
         };
     };
     updateCurrentUser: {
@@ -1006,7 +2536,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Updated user profile */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1015,14 +2545,22 @@ export interface operations {
                     "application/json": components["schemas"]["UserResponse"];
                 };
             };
-            422: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     listAccounts: {
         parameters: {
             query?: {
-                status?: components["schemas"]["AccountStatus"];
-                currency_code?: components["schemas"]["CurrencyCode"];
+                status?: components["schemas"]["AccountStatus"] | null;
+                currency_code?: components["schemas"]["CurrencyCode"] | null;
             };
             header?: never;
             path?: never;
@@ -1030,13 +2568,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Customer accounts list */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["AccountListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1054,7 +2601,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Account opened */
+            /** @description Successful Response */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1063,7 +2610,15 @@ export interface operations {
                     "application/json": components["schemas"]["AccountResponse"];
                 };
             };
-            422: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     lookupAccountRecipient: {
@@ -1077,7 +2632,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Recipient info */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1086,8 +2641,15 @@ export interface operations {
                     "application/json": components["schemas"]["AccountLookupResponse"];
                 };
             };
-            404: components["responses"]["ErrorResponse"];
-            429: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     getAccountDetail: {
@@ -1095,13 +2657,13 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                account_id: components["parameters"]["AccountIdPath"];
+                account_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Account details */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1110,7 +2672,46 @@ export interface operations {
                     "application/json": components["schemas"]["AccountDetailResponse"];
                 };
             };
-            404: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listAccountHolds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountHoldListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     closeAccount: {
@@ -1118,13 +2719,13 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                account_id: components["parameters"]["AccountIdPath"];
+                account_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Account closed */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1133,16 +2734,22 @@ export interface operations {
                     "application/json": components["schemas"]["AccountResponse"];
                 };
             };
-            404: components["responses"]["ErrorResponse"];
-            409: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     createDeposit: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Client-generated UUID v4 unique per confirmed money-moving action */
-                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            header?: {
+                "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -1153,7 +2760,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Deposit completed */
+            /** @description Successful Response */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1162,16 +2769,24 @@ export interface operations {
                     "application/json": components["schemas"]["TransactionResponse"];
                 };
             };
-            409: components["responses"]["ErrorResponse"];
-            422: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     createWithdrawal: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Client-generated UUID v4 unique per confirmed money-moving action */
-                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            header?: {
+                "Idempotency-Key"?: string | null;
+                "X-Step-Up-Token"?: string | null;
+                "X-MFA-Code"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -1182,7 +2797,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Withdrawal completed */
+            /** @description Successful Response */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1191,16 +2806,24 @@ export interface operations {
                     "application/json": components["schemas"]["TransactionResponse"];
                 };
             };
-            409: components["responses"]["ErrorResponse"];
-            422: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     createTransfer: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Client-generated UUID v4 unique per confirmed money-moving action */
-                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            header?: {
+                "Idempotency-Key"?: string | null;
+                "X-Step-Up-Token"?: string | null;
+                "X-MFA-Code"?: string | null;
             };
             path?: never;
             cookie?: never;
@@ -1211,7 +2834,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Transfer completed */
+            /** @description Successful Response */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1220,22 +2843,29 @@ export interface operations {
                     "application/json": components["schemas"]["TransactionResponse"];
                 };
             };
-            409: components["responses"]["ErrorResponse"];
-            422: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     listTransactions: {
         parameters: {
             query?: {
-                account_id?: string;
-                type?: components["schemas"]["TransactionType"];
-                status?: components["schemas"]["TransactionStatus"];
-                category?: components["schemas"]["TransactionCategory"];
-                currency_code?: components["schemas"]["CurrencyCode"];
-                from_date?: string;
-                to_date?: string;
-                cursor?: components["parameters"]["CursorQuery"];
-                limit?: components["parameters"]["LimitQuery"];
+                account_id?: string | null;
+                type?: components["schemas"]["TransactionType"] | null;
+                status?: components["schemas"]["TransactionStatus"] | null;
+                category?: components["schemas"]["TransactionCategory"] | null;
+                currency_code?: components["schemas"]["CurrencyCode"] | null;
+                from_date?: string | null;
+                to_date?: string | null;
+                cursor?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -1243,13 +2873,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Paginated transaction list */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PaginatedTransactions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1259,13 +2898,13 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                transaction_id: components["parameters"]["TransactionIdPath"];
+                transaction_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Transaction detail */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1274,14 +2913,43 @@ export interface operations {
                     "application/json": components["schemas"]["TransactionDetailResponse"];
                 };
             };
-            404: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
-    listAiConversations: {
+    listExchangeRates: {
         parameters: {
-            query?: {
-                cursor?: components["parameters"]["CursorQuery"];
-                limit?: components["parameters"]["LimitQuery"];
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeRateListResponse"];
+                };
+            };
+        };
+    };
+    getFxQuote: {
+        parameters: {
+            query: {
+                from_currency: components["schemas"]["CurrencyCode"];
+                to_currency: components["schemas"]["CurrencyCode"];
+                amount: string;
             };
             header?: never;
             path?: never;
@@ -1289,13 +2957,263 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Paginated conversations */
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FxQuoteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listBeneficiaries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BeneficiaryListResponse"];
+                };
+            };
+        };
+    };
+    createBeneficiary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBeneficiaryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BeneficiaryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deleteBeneficiary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                beneficiary_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    updateBeneficiary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                beneficiary_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBeneficiaryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BeneficiaryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listScheduledTransfers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTransferListResponse"];
+                };
+            };
+        };
+    };
+    createScheduledTransfer: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+                "X-Step-Up-Token"?: string | null;
+                "X-MFA-Code"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateScheduledTransferRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTransferResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    updateScheduledTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateScheduledTransferRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledTransferResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listAiConversations: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PaginatedConversations"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1313,13 +3231,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Conversation created */
+            /** @description Successful Response */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ConversationSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1329,13 +3256,13 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                conversation_id: components["parameters"]["ConversationIdPath"];
+                conversation_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Conversation with messages */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1344,7 +3271,15 @@ export interface operations {
                     "application/json": components["schemas"]["ConversationDetail"];
                 };
             };
-            404: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     deleteAiConversation: {
@@ -1352,20 +3287,28 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                conversation_id: components["parameters"]["ConversationIdPath"];
+                conversation_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Conversation deleted */
+            /** @description Successful Response */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            404: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     sendAiMessage: {
@@ -1373,7 +3316,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                conversation_id: components["parameters"]["ConversationIdPath"];
+                conversation_id: string;
             };
             cookie?: never;
         };
@@ -1383,33 +3326,38 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Validated AI response (JSON or SSE stream) */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["AiTurnResponse"];
-                    "text/event-stream": string;
                 };
             };
-            404: components["responses"]["ErrorResponse"];
-            429: components["responses"]["ErrorResponse"];
-            503: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     adminListTransactions: {
         parameters: {
             query?: {
-                transaction_id?: string;
-                account_id?: string;
-                user_id?: string;
-                type?: components["schemas"]["TransactionType"];
-                status?: components["schemas"]["TransactionStatus"];
-                from_date?: string;
-                to_date?: string;
-                cursor?: components["parameters"]["CursorQuery"];
-                limit?: components["parameters"]["LimitQuery"];
+                transaction_id?: string | null;
+                account_id?: string | null;
+                user_id?: string | null;
+                type?: components["schemas"]["TransactionType"] | null;
+                status?: components["schemas"]["TransactionStatus"] | null;
+                from_date?: string | null;
+                to_date?: string | null;
+                cursor?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -1417,7 +3365,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Paginated transactions */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1426,18 +3374,25 @@ export interface operations {
                     "application/json": components["schemas"]["PaginatedTransactions"];
                 };
             };
-            403: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     adminReverseTransaction: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Client-generated UUID v4 unique per confirmed money-moving action */
-                "Idempotency-Key": components["parameters"]["IdempotencyKeyHeader"];
+            header?: {
+                "Idempotency-Key"?: string | null;
             };
             path: {
-                transaction_id: components["parameters"]["TransactionIdPath"];
+                transaction_id: string;
             };
             cookie?: never;
         };
@@ -1447,7 +3402,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Reversal posted */
+            /** @description Successful Response */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1456,10 +3411,15 @@ export interface operations {
                     "application/json": components["schemas"]["ReversalResponse"];
                 };
             };
-            403: components["responses"]["ErrorResponse"];
-            404: components["responses"]["ErrorResponse"];
-            409: components["responses"]["ErrorResponse"];
-            422: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     adminFreezeAccount: {
@@ -1467,7 +3427,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                account_id: components["parameters"]["AccountIdPath"];
+                account_id: string;
             };
             cookie?: never;
         };
@@ -1477,7 +3437,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Account frozen */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1486,8 +3446,15 @@ export interface operations {
                     "application/json": components["schemas"]["AccountResponse"];
                 };
             };
-            403: components["responses"]["ErrorResponse"];
-            409: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     adminUnfreezeAccount: {
@@ -1495,7 +3462,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                account_id: components["parameters"]["AccountIdPath"];
+                account_id: string;
             };
             cookie?: never;
         };
@@ -1505,7 +3472,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Account unfrozen */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1514,15 +3481,22 @@ export interface operations {
                     "application/json": components["schemas"]["AccountResponse"];
                 };
             };
-            403: components["responses"]["ErrorResponse"];
-            409: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     adminListReconciliations: {
         parameters: {
             query?: {
-                cursor?: components["parameters"]["CursorQuery"];
-                limit?: components["parameters"]["LimitQuery"];
+                cursor?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -1530,7 +3504,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Paginated reconciliation runs */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1539,7 +3513,15 @@ export interface operations {
                     "application/json": components["schemas"]["PaginatedReconciliations"];
                 };
             };
-            403: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     adminTriggerReconciliation: {
@@ -1551,7 +3533,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Reconciliation completed */
+            /** @description Successful Response */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1560,7 +3542,6 @@ export interface operations {
                     "application/json": components["schemas"]["ReconciliationRunResponse"];
                 };
             };
-            403: components["responses"]["ErrorResponse"];
         };
     };
     adminGetReconciliation: {
@@ -1574,7 +3555,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Reconciliation report */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1583,22 +3564,29 @@ export interface operations {
                     "application/json": components["schemas"]["ReconciliationRunResponse"];
                 };
             };
-            403: components["responses"]["ErrorResponse"];
-            404: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     adminListAuditLogs: {
         parameters: {
             query?: {
-                actor_id?: string;
-                action?: string;
-                target_type?: string;
-                result?: components["schemas"]["AuditResult"];
-                request_id?: string;
-                from_date?: string;
-                to_date?: string;
-                cursor?: components["parameters"]["CursorQuery"];
-                limit?: components["parameters"]["LimitQuery"];
+                actor_id?: string | null;
+                action?: string | null;
+                target_type?: string | null;
+                result?: components["schemas"]["AuditResult"] | null;
+                request_id?: string | null;
+                from_date?: string | null;
+                to_date?: string | null;
+                cursor?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -1606,7 +3594,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Paginated audit logs */
+            /** @description Successful Response */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1615,7 +3603,304 @@ export interface operations {
                     "application/json": components["schemas"]["PaginatedAuditLogs"];
                 };
             };
-            403: components["responses"]["ErrorResponse"];
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminUpdateExchangeRate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateExchangeRateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeRateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminProcessDueScheduledTransfers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessDueScheduledResponse"];
+                };
+            };
+        };
+    };
+    adminListAccounts: {
+        parameters: {
+            query?: {
+                account_number?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminListAccountHolds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountHoldListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminPlaceAccountHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceHoldRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountHoldResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminReleaseAccountHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hold_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountHoldResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminCaptureAccountHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hold_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountHoldResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminChargeAccountFee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChargeFeeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adminRunInterest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterestRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterestRunResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
 }

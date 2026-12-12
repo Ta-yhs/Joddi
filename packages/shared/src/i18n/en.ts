@@ -35,6 +35,8 @@ export const en = {
     WITHDRAWAL: "Simulated Withdrawal",
     TRANSFER: "Transfer",
     REVERSAL: "Reversal",
+    FEE: "Fee",
+    INTEREST: "Interest",
   },
   transactionStatus: {
     PENDING: "Pending",

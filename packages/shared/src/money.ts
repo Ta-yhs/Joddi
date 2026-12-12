@@ -34,11 +34,7 @@ export const CURRENCY_META: Record<CurrencyCode, CurrencyMeta> = {
   },
 };
 
-export function isSupportedCurrency(value: string): value is CurrencyCode {
-  return value === "LAK" || value === "USD" || value === "THB";
-}
-
-export function getCurrencyMinorUnits(currency: CurrencyCode): 0 | 2 {
+function getCurrencyMinorUnits(currency: CurrencyCode): 0 | 2 {
   return CURRENCY_META[currency].minorUnits;
 }
 
@@ -111,4 +107,15 @@ export function compareAmounts(left: string, right: string): -1 | 0 | 1 {
   if (result < 0) return -1;
   if (result > 0) return 1;
   return 0;
+}
+
+export function sumAmounts(amounts: readonly string[], currency: CurrencyCode): string {
+  const total = amounts.reduce((acc, item) => acc.plus(new Decimal(item)), new Decimal(0));
+  return total.toFixed(getCurrencyMinorUnits(currency));
+}
+
+export function ratioOfAmounts(part: string, total: string): number {
+  const denom = new Decimal(total);
+  if (denom.lte(0)) return 0;
+  return new Decimal(part).div(denom).toNumber();
 }

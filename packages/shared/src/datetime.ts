@@ -1,4 +1,5 @@
-export const DEFAULT_TIMEZONE = "Asia/Vientiane";
+const DEFAULT_TIMEZONE = "Asia/Vientiane";
+const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export type SupportedLocale = "en" | "th";
 
@@ -24,6 +25,7 @@ export function formatTimestamp(
 
   const timeZone = options?.timezone || DEFAULT_TIMEZONE;
   const locale = toIntlLocale(options?.locale ?? "en");
+  const secondOpt = options?.includeSeconds ? "2-digit" : undefined;
 
   try {
     return new Intl.DateTimeFormat(locale, {
@@ -33,7 +35,7 @@ export function formatTimestamp(
       day: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
-      second: options?.includeSeconds ? "2-digit" : undefined,
+      second: secondOpt,
       hour12: false,
     }).format(date);
   } catch {
@@ -44,6 +46,7 @@ export function formatTimestamp(
       day: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
+      second: secondOpt,
       hour12: false,
     }).format(date);
   }
@@ -56,14 +59,34 @@ export function formatDateOnly(
     locale?: SupportedLocale;
   },
 ): string {
+  const locale = toIntlLocale(options?.locale ?? "en");
+  const dateOnlyMatch = DATE_ONLY_PATTERN.exec(isoDateOrTimestamp.trim());
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+    const utcNoon = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+    if (
+      utcNoon.getUTCFullYear() !== year ||
+      utcNoon.getUTCMonth() !== month - 1 ||
+      utcNoon.getUTCDate() !== day
+    ) {
+      return isoDateOrTimestamp;
+    }
+    return new Intl.DateTimeFormat(locale, {
+      timeZone: "UTC",
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+    }).format(utcNoon);
+  }
+
   const date = new Date(isoDateOrTimestamp);
   if (Number.isNaN(date.getTime())) {
     return isoDateOrTimestamp;
   }
 
   const timeZone = options?.timezone || DEFAULT_TIMEZONE;
-  const locale = toIntlLocale(options?.locale ?? "en");
-
   try {
     return new Intl.DateTimeFormat(locale, {
       timeZone,

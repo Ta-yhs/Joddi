@@ -23,6 +23,18 @@ export type JoddiErrorCode =
   | "MAX_ACCOUNTS_REACHED"
   | "REVERSAL_NOT_ALLOWED"
   | "RATE_LIMIT_EXCEEDED"
+  | "MFA_STEP_UP_REQUIRED"
+  | "MFA_ENROLLMENT_REQUIRED"
+  | "MFA_INVALID_CODE"
+  | "MFA_ALREADY_ENABLED"
+  | "MFA_NOT_ENABLED"
+  | "INVALID_ACTION_TOKEN"
+  | "EMAIL_NOT_VERIFIED"
+  | "FX_RATE_UNAVAILABLE"
+  | "FX_RATE_SLIPPAGE"
+  | "BENEFICIARY_ALREADY_EXISTS"
+  | "SCHEDULED_TRANSFER_INVALID_STATE"
+  | "HOLD_INVALID_STATE"
   | "INTERNAL_SERVER_ERROR"
   | "AI_PROVIDER_UNAVAILABLE";
 
@@ -125,6 +137,54 @@ const ERROR_MESSAGES: Record<JoddiErrorCode, Record<LanguageCode, string>> = {
     en: "Too many requests. Please wait a moment before trying again.",
     th: "มีการส่งคำขอถี่เกินไป กรุณารอสักครู่แล้วลองใหม่",
   },
+  MFA_STEP_UP_REQUIRED: {
+    en: "Additional verification (MFA) is required for transactions above this threshold.",
+    th: "รายการนี้มียอดเกินเกณฑ์ที่กำหนด กรุณายืนยันรหัส MFA เพิ่มเติม",
+  },
+  MFA_ENROLLMENT_REQUIRED: {
+    en: "Please enable two-factor authentication (TOTP) in Profile before performing transactions above this limit.",
+    th: "กรุณาเปิดใช้งานการยืนยันตัวตนสองขั้นตอน (TOTP) ในหน้าโปรไฟล์ก่อนทำรายการที่เกินวงเงินนี้",
+  },
+  MFA_INVALID_CODE: {
+    en: "The verification code or backup code is invalid or expired.",
+    th: "รหัสยืนยันหรือรหัสสำรองไม่ถูกต้องหรือหมดอายุแล้ว",
+  },
+  MFA_ALREADY_ENABLED: {
+    en: "Two-factor authentication is already enabled on your account.",
+    th: "บัญชีของคุณเปิดใช้งานการยืนยันตัวตนสองขั้นตอนอยู่แล้ว",
+  },
+  MFA_NOT_ENABLED: {
+    en: "Two-factor authentication is not currently enabled.",
+    th: "บัญชีของคุณยังไม่ได้เปิดใช้งานการยืนยันตัวตนสองขั้นตอน",
+  },
+  INVALID_ACTION_TOKEN: {
+    en: "This verification or reset link is invalid, expired, or has already been used.",
+    th: "ลิงก์หรือโทเคนยืนยันไม่ถูกต้อง หมดอายุ หรือถูกใช้งานไปแล้ว",
+  },
+  EMAIL_NOT_VERIFIED: {
+    en: "Please verify your email address before performing outgoing transfers or withdrawals.",
+    th: "กรุณายืนยันอีเมลของคุณก่อนทำรายการโอนหรือถอนเงิน",
+  },
+  FX_RATE_UNAVAILABLE: {
+    en: "No active exchange rate is configured for this currency pair.",
+    th: "ไม่พบอัตราแลกเปลี่ยนที่ใช้งานอยู่สำหรับคู่สกุลเงินนี้",
+  },
+  FX_RATE_SLIPPAGE: {
+    en: "The exchange rate changed since your quote. Please review the updated rate and retry.",
+    th: "อัตราแลกเปลี่ยนมีการเปลี่ยนแปลง กรุณาตรวจสอบอัตราใหม่และลองอีกครั้ง",
+  },
+  BENEFICIARY_ALREADY_EXISTS: {
+    en: "This recipient account is already saved in your favorites.",
+    th: "เลขบัญชีผู้รับนี้ถูกบันทึกไว้ในรายการโปรดแล้ว",
+  },
+  SCHEDULED_TRANSFER_INVALID_STATE: {
+    en: "This scheduled transfer cannot be modified in its current status.",
+    th: "ไม่สามารถแก้ไขรายการโอนล่วงหน้านี้ได้ในสถานะปัจจุบัน",
+  },
+  HOLD_INVALID_STATE: {
+    en: "This hold is no longer active and cannot be released or captured.",
+    th: "ยอดกันเงินนี้ไม่ได้อยู่ในสถานะใช้งาน จึงไม่สามารถปลดล็อกหรือตัดยอดได้",
+  },
   INTERNAL_SERVER_ERROR: {
     en: "An unexpected server error occurred. Please try again later.",
     th: "เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่ภายหลัง",
@@ -148,8 +208,27 @@ export function getErrorMessage(
   language: LanguageCode = "en",
   fallback?: string,
 ): string {
-  if (code && code in ERROR_MESSAGES) {
+  if (code && Object.hasOwn(ERROR_MESSAGES, code)) {
     return ERROR_MESSAGES[code as JoddiErrorCode][language];
   }
   return fallback || ERROR_MESSAGES.INTERNAL_SERVER_ERROR[language];
+}
+
+export function extractApiError(
+  error: unknown,
+  language: LanguageCode,
+  fallback?: string,
+): { code?: string; message: string; requestId?: string; details?: Record<string, unknown> | null } {
+  if (isApiErrorEnvelope(error)) {
+    return {
+      code: error.error.code,
+      message: getErrorMessage(error.error.code, language, error.error.message),
+      requestId: error.request_id,
+      details: error.error.details,
+    };
+  }
+  if (error instanceof Error) {
+    return { message: error.message || fallback || getErrorMessage(undefined, language) };
+  }
+  return { message: fallback || getErrorMessage(undefined, language) };
 }
