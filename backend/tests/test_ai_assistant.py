@@ -120,7 +120,8 @@ class _HallucinatingProvider:
                 model="stub-hallucinator",
             )
         has_correction = any(
-            m.role == "system" and "NUMERIC VALIDATION FAILED" in m.content for m in messages
+            m.role in {"system", "user"} and "NUMERIC VALIDATION FAILED" in m.content
+            for m in messages
         )
         if has_correction and self.fix_on_retry:
             return AIProviderResponse(
@@ -777,6 +778,99 @@ async def test_openai_provider_recovers_from_malformed_tool_json() -> None:
 
     assert len(resp.tool_calls) == 1
     assert "__malformed_json__" in resp.tool_calls[0].arguments
+
+
+def test_ai_numeric_validator_catches_compact_symbols_and_thai_suffix() -> None:
+    tool_res = [
+        ExecutedToolResult(
+            tool_call_id="tc-sym",
+            tool_name="get_account_balances",
+            outcome=AIToolOutcome.SUCCESS,
+            payload={"totals_by_currency": {"THB": "500.00", "USD": "100.00"}},
+            data_period=None,
+            latency_ms=1,
+            argument_hash="a" * 64,
+            result_size=1,
+        )
+    ]
+    assert validate_numeric_claims("ยอดเงินคงเหลือ 500฿ และ 100$ ครับ", tool_res).valid is True
+    assert validate_numeric_claims("ยอดเงินคือ 500 บาทครับ", tool_res).valid is True
+    bad_compact = validate_numeric_claims("ยอดเงินของคุณคือ 999฿ ครับ", tool_res)
+    assert bad_compact.valid is False
+    assert bad_compact.status == "FALLBACK"
+    bad_thai = validate_numeric_claims("ยอดเงินของคุณคือ 999 บาทครับ", tool_res)
+    assert bad_thai.valid is False
+    assert bad_thai.status == "FALLBACK"
+
+
+async def test_openai_provider_deepseek_formatting_and_empty_choices() -> None:
+    captured: list[dict[str, Any]] = []
+    provider = OpenAICompatibleProvider(
+        api_key="test-key", base_url="https://api.deepseek.com", model="deepseek-chat"
+    )
+
+    async def _fake_create(**kwargs: Any) -> Any:
+        captured.append(kwargs)
+        return SimpleNamespace(model="deepseek-chat", choices=[])
+
+    provider._client.chat.completions.create = _fake_create  # type: ignore[method-assign]
+    resp = await provider.complete(
+        [
+            ChatMessage(role="system", content="sys"),
+            ChatMessage(
+                role="assistant",
+                content="",
+                tool_calls=[ToolCallRequest(id="c1", name="get_fx_rates", arguments={})],
+            ),
+            ChatMessage(
+                role="tool", tool_call_id="c1", name="get_fx_rates", content='{"rates":[]}'
+            ),
+        ]
+    )
+    await provider.aclose()
+
+    assert resp.content == ""
+    assert resp.tool_calls == []
+    assert captured[0]["max_tokens"] == 1024
+    assistant_payload = captured[0]["messages"][1]
+    assert assistant_payload["content"] == ""
+    assert assistant_payload["tool_calls"][0]["function"]["name"] == "get_fx_rates"
+
+
+async def test_mock_ai_provider_plans_and_summarizes_fx_holds_and_scheduled() -> None:
+    provider = MockAIProvider()
+    tools = [{"type": "function", "function": {"name": "get_fx_rates"}}]
+
+    fx_plan = await provider.complete(
+        [ChatMessage(role="user", content="What are the current FX exchange rates?")],
+        tools=tools,
+    )
+    assert fx_plan.tool_calls[0].name == "get_fx_rates"
+
+    holds_plan = await provider.complete(
+        [ChatMessage(role="user", content="มียอดอายัดหรือกันวงเงินไหม")],
+        tools=tools,
+    )
+    assert holds_plan.tool_calls[0].name == "get_account_holds"
+
+    sched_plan = await provider.complete(
+        [ChatMessage(role="user", content="Show my scheduled recurring transfers")],
+        tools=tools,
+    )
+    assert sched_plan.tool_calls[0].name == "get_scheduled_transfers"
+
+    fx_summary = await provider.complete(
+        [
+            ChatMessage(role="user", content="FX rates?"),
+            ChatMessage(
+                role="tool",
+                name="get_fx_rates",
+                content='{"rates":[{"base_currency":"USD","quote_currency":"THB","rate":"34.5"}]}',
+            ),
+        ],
+        tools=tools,
+    )
+    assert "USD/THB=34.5" in fx_summary.content
 
 
 async def test_ai_tools_include_incoming_fx_fee_and_interest_in_period_and_spending(

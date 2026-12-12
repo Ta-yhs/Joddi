@@ -66,6 +66,7 @@ class OpenAICompatibleProvider:
             api_key=api_key,
             base_url=base_url,
             timeout=timeout,
+            max_retries=1,
         )
 
     async def aclose(self) -> None:
@@ -100,18 +101,25 @@ class OpenAICompatibleProvider:
                     serialized_calls.append(tc_dict)
                 entry["tool_calls"] = serialized_calls
                 if not msg.content:
-                    entry["content"] = None
+                    entry["content"] = ""
             formatted_messages.append(entry)
 
         kwargs: dict[str, Any] = {
             "model": self._model,
             "messages": formatted_messages,
             "temperature": 0.2,
+            "max_tokens": 1024,
         }
         if tools:
             kwargs["tools"] = tools
 
         completion = await self._client.chat.completions.create(**kwargs)
+        if not completion.choices:
+            return AIProviderResponse(
+                content="",
+                tool_calls=[],
+                model=completion.model or self._model,
+            )
         choice = completion.choices[0].message
 
         parsed_tool_calls: list[ToolCallRequest] = []
@@ -198,7 +206,7 @@ class MockAIProvider:
                 reply = (
                     "I am Joddi Lite's read-only finance assistant. I can check your "
                     "account balances, transaction history, spending by category, "
-                    "and period summaries."
+                    "period summaries, FX rates, active holds, and scheduled transfers."
                 )
             return AIProviderResponse(content=reply, tool_calls=[], model="mock-joddi-v1")
 
@@ -279,6 +287,47 @@ class MockAIProvider:
                         "to_date": today.isoformat(),
                         "limit": 10,
                     },
+                )
+            ]
+
+        if any(
+            kw in lowered
+            for kw in (
+                "fx",
+                "exchange",
+                "currency rate",
+                "rate",
+                "convert",
+                "อัตราแลกเปลี่ยน",
+                "แลกเงิน",
+            )
+        ):
+            return [
+                ToolCallRequest(
+                    id=f"call_{uuid4().hex[:12]}",
+                    name="get_fx_rates",
+                    arguments={},
+                )
+            ]
+
+        if any(kw in lowered for kw in ("hold", "held", "frozen fund", "อายัด", "กันวงเงิน", "ยอดกัน")):
+            return [
+                ToolCallRequest(
+                    id=f"call_{uuid4().hex[:12]}",
+                    name="get_account_holds",
+                    arguments={},
+                )
+            ]
+
+        if any(
+            kw in lowered
+            for kw in ("scheduled", "recurring", "auto transfer", "โอนล่วงหน้า", "ตั้งโอน", "ประจำ")
+        ):
+            return [
+                ToolCallRequest(
+                    id=f"call_{uuid4().hex[:12]}",
+                    name="get_scheduled_transfers",
+                    arguments={},
                 )
             ]
 
@@ -393,6 +442,79 @@ class MockAIProvider:
                             f"of {latest['amount']} {latest['currency_code']} "
                             f"({latest['category']})."
                         )
+
+            elif tool_name == "get_fx_rates":
+                if "effective_rate" in data:
+                    sections.append(
+                        f"อัตราแลกเปลี่ยน {data['from_currency']}->{data['to_currency']} "
+                        f"คือ {data['effective_rate']} ({data['source_amount']} "
+                        f"{data['from_currency']} = {data['destination_amount']} "
+                        f"{data['to_currency']}) ครับ"
+                        if is_thai
+                        else f"FX quote {data['from_currency']}->{data['to_currency']}: "
+                        f"rate {data['effective_rate']} ({data['source_amount']} "
+                        f"{data['from_currency']} = {data['destination_amount']} "
+                        f"{data['to_currency']})."
+                    )
+                else:
+                    rates: list[dict[str, Any]] = data.get("rates", [])
+                    if not rates:
+                        sections.append(
+                            "ไม่พบอัตราแลกเปลี่ยนที่เปิดใช้งานครับ"
+                            if is_thai
+                            else "No active FX rates configured."
+                        )
+                    else:
+                        top = ", ".join(
+                            f"{r['base_currency']}/{r['quote_currency']}={r['rate']}"
+                            for r in rates[:6]
+                        )
+                        sections.append(
+                            f"อัตราแลกเปลี่ยนปัจจุบัน: {top} ครับ"
+                            if is_thai
+                            else f"Active FX rates: {top}."
+                        )
+
+            elif tool_name == "get_account_holds":
+                accts: list[dict[str, Any]] = data.get("accounts", [])
+                active_parts = [
+                    f"{a['account_number_masked']}: {a['held_balance']} {a['currency_code']}"
+                    for a in accts
+                    if float(a.get("held_balance", "0") or 0) > 0
+                ]
+                if not active_parts:
+                    sections.append(
+                        "ไม่มียอดเงินที่ถูกกันวงเงินไว้ในขณะนี้ครับ"
+                        if is_thai
+                        else "You currently have no active holds on any account."
+                    )
+                else:
+                    joined = ", ".join(active_parts)
+                    sections.append(
+                        f"ยอดเงินที่ถูกกันวงเงินไว้: {joined} ครับ"
+                        if is_thai
+                        else f"Active held balances: {joined}."
+                    )
+
+            elif tool_name == "get_scheduled_transfers":
+                scheds: list[dict[str, Any]] = data.get("scheduled_transfers", [])
+                if not scheds:
+                    sections.append(
+                        "คุณยังไม่มีรายการตั้งโอนล่วงหน้าครับ"
+                        if is_thai
+                        else "You have no scheduled transfers configured."
+                    )
+                else:
+                    first = scheds[0]
+                    sections.append(
+                        f"พบรายการตั้งโอนทั้งหมด {len(scheds)} รายการ "
+                        f"({first['schedule_type']}, {first['amount']} "
+                        f"{first['currency_code']}, สถานะ {first['status']}) ครับ"
+                        if is_thai
+                        else f"Found {len(scheds)} scheduled transfer(s). Latest: "
+                        f"{first['schedule_type']} of {first['amount']} "
+                        f"{first['currency_code']} ({first['status']})."
+                    )
 
         if not sections:
             return (

@@ -9,7 +9,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -32,7 +32,10 @@ from joddi.modules.accounts.service import AccountService
 from joddi.modules.ai.models import AIToolCall
 from joddi.modules.ai.prompts import sanitize_untrusted_memo
 from joddi.modules.audit.service import AuditService
+from joddi.modules.fx.service import FxService
+from joddi.modules.holds_fees.service import AccountHoldService
 from joddi.modules.identity.models import User
+from joddi.modules.scheduled.service import ScheduledTransferService
 from joddi.modules.transactions.models import Transaction
 from joddi.modules.transactions.service import TransactionService
 
@@ -43,6 +46,9 @@ ALLOWED_TOOL_NAMES = frozenset(
         "get_transaction_history",
         "get_spending_by_category",
         "get_period_summary",
+        "get_fx_rates",
+        "get_account_holds",
+        "get_scheduled_transfers",
     }
 )
 _FORBIDDEN_IDENTITY_KEYS = frozenset({"user_id", "owner_id", "customer_id", "actor_id"})
@@ -104,6 +110,26 @@ class GetPeriodSummaryArgs(BaseModel):
     def check_dates(self) -> GetPeriodSummaryArgs:
         _validate_date_window(self.from_date, self.to_date)
         return self
+
+
+class GetFxRatesArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_currency: CurrencyCode | None = None
+    to_currency: CurrencyCode | None = None
+    amount: str | None = Field(default=None, min_length=1, max_length=32)
+
+
+class GetAccountHoldsArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    account_id: UUID | None = None
+
+
+class GetScheduledTransfersArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ACTIVE", "PAUSED", "COMPLETED", "CANCELLED"] | None = None
 
 
 OPENAI_TOOL_DEFINITIONS: list[dict[str, Any]] = [
@@ -214,6 +240,62 @@ OPENAI_TOOL_DEFINITIONS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_fx_rates",
+            "description": (
+                "List active FX exchange rates (LAK, USD, THB) or compute a deterministic "
+                "conversion quote when from_currency, to_currency, and amount are provided."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "from_currency": {"type": "string", "enum": ["LAK", "USD", "THB"]},
+                    "to_currency": {"type": "string", "enum": ["LAK", "USD", "THB"]},
+                    "amount": {"type": "string", "description": "Optional source amount to quote."},
+                },
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_account_holds",
+            "description": (
+                "Get active and recent holds reserving funds on the authenticated customer's "
+                "accounts (masked account numbers, held balance, and hold reasons)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "account_id": {"type": "string", "format": "uuid"},
+                },
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_scheduled_transfers",
+            "description": (
+                "List the authenticated customer's scheduled or recurring (ONE_TIME / MONTHLY) "
+                "transfers and their next run dates and status."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "type": "string",
+                        "enum": ["ACTIVE", "PAUSED", "COMPLETED", "CANCELLED"],
+                    }
+                },
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 
@@ -306,13 +388,30 @@ class AIToolExecutor:
                     request_id=request_id,
                     source_ip=source_ip,
                 )
-            else:
+            elif tool_name == "get_period_summary":
                 args_sum = GetPeriodSummaryArgs.model_validate(raw_arguments)
                 data_period = {
                     "from_date": args_sum.from_date.isoformat(),
                     "to_date": args_sum.to_date.isoformat(),
                 }
                 payload = await cls._run_get_period_summary(session, user=user, args=args_sum)
+            elif tool_name == "get_fx_rates":
+                args_fx = GetFxRatesArgs.model_validate(raw_arguments)
+                payload = await cls._run_get_fx_rates(session, args=args_fx)
+            elif tool_name == "get_account_holds":
+                args_holds = GetAccountHoldsArgs.model_validate(raw_arguments)
+                payload = await cls._run_get_account_holds(
+                    session,
+                    user=user,
+                    args=args_holds,
+                    request_id=request_id,
+                    source_ip=source_ip,
+                )
+            else:
+                args_sched = GetScheduledTransfersArgs.model_validate(raw_arguments)
+                payload = await cls._run_get_scheduled_transfers(
+                    session, user=user, args=args_sched
+                )
         except ValidationError as exc:
             outcome = AIToolOutcome.ERROR
             payload = {"error": "Invalid tool arguments.", "details": exc.errors()}
@@ -401,6 +500,8 @@ class AIToolExecutor:
                     "currency_code": acc.currency_code.value,
                     "status": acc.status.value,
                     "ledger_balance": acc.ledger_balance,
+                    "available_balance": acc.available_balance,
+                    "held_balance": acc.held_balance,
                 }
                 for acc in listing.accounts
             ],
@@ -735,3 +836,141 @@ class AIToolExecutor:
         if prev_period_meta is not None:
             result["previous_period"] = prev_period_meta
         return result
+
+    @staticmethod
+    async def _run_get_fx_rates(
+        session: AsyncSession,
+        *,
+        args: GetFxRatesArgs,
+    ) -> dict[str, Any]:
+        if (
+            args.from_currency is not None
+            and args.to_currency is not None
+            and args.amount is not None
+        ):
+            quote = await FxService.quote_from_raw(
+                session,
+                from_currency=args.from_currency,
+                to_currency=args.to_currency,
+                raw_amount=args.amount,
+            )
+            return {
+                "from_currency": quote.from_currency.value,
+                "to_currency": quote.to_currency.value,
+                "source_amount": format_monetary_amount(quote.source_amount, quote.from_currency),
+                "destination_amount": format_monetary_amount(
+                    quote.destination_amount, quote.to_currency
+                ),
+                "mid_rate": format(quote.mid_rate.normalize(), "f"),
+                "effective_rate": format(quote.effective_rate.normalize(), "f"),
+                "spread_bps": quote.spread_bps,
+            }
+
+        rates = await FxService.list_active_rates(session)
+        filtered = [
+            r
+            for r in rates
+            if (args.from_currency is None or r.base_currency == args.from_currency.value)
+            and (args.to_currency is None or r.quote_currency == args.to_currency.value)
+        ]
+        return {
+            "rates": [
+                {
+                    "base_currency": r.base_currency,
+                    "quote_currency": r.quote_currency,
+                    "rate": format(r.rate.normalize(), "f"),
+                    "spread_bps": r.spread_bps,
+                    "effective_at": r.effective_at.isoformat(),
+                }
+                for r in filtered
+            ]
+        }
+
+    @staticmethod
+    async def _run_get_account_holds(
+        session: AsyncSession,
+        *,
+        user: User,
+        args: GetAccountHoldsArgs,
+        request_id: UUID,
+        source_ip: str | None,
+    ) -> dict[str, Any]:
+        if args.account_id is not None:
+            acc = await AccountService.get_owned_account_or_404(
+                session,
+                user=user,
+                account_id=args.account_id,
+                request_id=request_id,
+                source_ip=source_ip,
+            )
+            accounts = [acc]
+        else:
+            accounts = list(
+                (
+                    await session.execute(
+                        select(Account)
+                        .where(Account.user_id == user.id)
+                        .order_by(Account.created_at.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+        out_accounts: list[dict[str, Any]] = []
+        for acc in accounts:
+            holds, held = await AccountHoldService.list_holds_for_account(
+                session, account_id=acc.id
+            )
+            ccy = CurrencyCode(acc.currency_code)
+            out_accounts.append(
+                {
+                    "account_id": str(acc.id),
+                    "account_number_masked": mask_account_number(acc.account_number),
+                    "currency_code": ccy.value,
+                    "held_balance": format_monetary_amount(held, ccy),
+                    "holds": [
+                        {
+                            "id": str(h.id),
+                            "amount": format_monetary_amount(h.amount, ccy),
+                            "status": h.status,
+                            "reason": sanitize_untrusted_memo(h.reason),
+                            "expires_at": h.expires_at.isoformat() if h.expires_at else None,
+                            "created_at": h.created_at.isoformat(),
+                        }
+                        for h in holds[:20]
+                    ],
+                }
+            )
+        return {"accounts": out_accounts}
+
+    @staticmethod
+    async def _run_get_scheduled_transfers(
+        session: AsyncSession,
+        *,
+        user: User,
+        args: GetScheduledTransfersArgs,
+    ) -> dict[str, Any]:
+        items = await ScheduledTransferService.list_scheduled_transfers(session, user=user)
+        serialized: list[dict[str, Any]] = []
+        for sched, _runs in items:
+            if args.status is not None and sched.status != args.status:
+                continue
+            ccy = CurrencyCode(sched.currency_code)
+            serialized.append(
+                {
+                    "id": str(sched.id),
+                    "destination_account_masked": mask_account_number(
+                        sched.destination_account_number
+                    ),
+                    "amount": format_monetary_amount(sched.amount, ccy),
+                    "currency_code": ccy.value,
+                    "category": sched.category,
+                    "schedule_type": sched.schedule_type,
+                    "day_of_month": sched.day_of_month,
+                    "status": sched.status,
+                    "next_run_at": sched.next_run_at.isoformat(),
+                    "description": sanitize_untrusted_memo(sched.description),
+                }
+            )
+        return {"count": len(serialized), "scheduled_transfers": serialized[:50]}

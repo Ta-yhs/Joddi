@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -41,6 +42,7 @@ from joddi.modules.identity.models import User
 CONVERSATION_RETENTION = timedelta(days=90)
 MAX_CONTEXT_MESSAGES = 20
 MAX_TOOL_ROUNDS = 3
+logger = logging.getLogger("joddi.ai")
 
 
 @dataclass(frozen=True)
@@ -333,7 +335,7 @@ class AIService:
                 retry_messages = [
                     *prompt_messages,
                     ChatMessage(role="assistant", content=draft_content),
-                    ChatMessage(role="system", content=correction),
+                    ChatMessage(role="user", content=correction),
                 ]
                 retry_resp = await provider.complete(retry_messages, tools=None)
                 retry_draft = retry_resp.content.strip()
@@ -349,6 +351,7 @@ class AIService:
             raise
         except Exception as exc:
             await session.rollback()
+            logger.warning("AI provider request failed (%s): %s", type(exc).__name__, exc)
             raise AppError(
                 code=ErrorCode.AI_PROVIDER_UNAVAILABLE,
                 message="The AI assistant provider is temporarily unavailable. "

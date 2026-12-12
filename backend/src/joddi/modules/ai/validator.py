@@ -26,7 +26,7 @@ _CURRENCY_PREFIX_RE = re.compile(
 )
 _CURRENCY_SUFFIX_RE = re.compile(
     r"(-?\d{1,3}(?:,\d{3})*(?:\.\d{1,4})?|-?\d+(?:\.\d{1,4})?)\s*"
-    r"(?:THB|USD|LAK|฿|\$|₭|บาท|ดอลลาร์|กีบ)\b",
+    r"(?:(?:THB|USD|LAK)(?![A-Za-z])|฿|\$|₭|บาท|ดอลลาร์|กีบ)",
     re.IGNORECASE,
 )
 # Comma-grouped numbers or explicit 2-decimal numbers (e.g. 4,250.00 or 125.50)
@@ -74,7 +74,19 @@ def _walk_numbers(obj: Any, sink: set[Decimal]) -> None:
     if isinstance(obj, dict):
         for k, v in obj.items():
             # Skip date/id strings; walk all remaining fields
-            if str(k) in {"id", "account_id", "from_date", "to_date", "created_at", "memo"}:
+            if str(k) in {
+                "id",
+                "account_id",
+                "from_date",
+                "to_date",
+                "created_at",
+                "expires_at",
+                "next_run_at",
+                "effective_at",
+                "memo",
+                "reason",
+                "description",
+            }:
                 continue
             _walk_numbers(v, sink)
         return
