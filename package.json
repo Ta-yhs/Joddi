@@ -15,6 +15,7 @@
     "build:frontend": "npm -w joddi-frontend run build",
     "typecheck:frontend": "npm -w joddi-frontend run typecheck",
     "lint:frontend": "npm -w joddi-frontend run lint",
+    "test:frontend": "npm -w joddi-frontend run test",
     "test:e2e": "npm -w joddi-frontend run test:e2e",
     "dev:mobile": "npm -w joddi-mobile run start",
     "android:mobile": "npm -w joddi-mobile run android",

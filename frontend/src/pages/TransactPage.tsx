@@ -5,11 +5,17 @@ import {
   AlertCircle,
   ArrowDownLeft,
   ArrowUpRight,
+  CalendarClock,
   CheckCircle2,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
   ShieldAlert,
+  Star,
+  Trash2,
   Wallet,
+  X,
 } from "lucide-react";
 import {
   CURRENCY_META,
@@ -25,6 +31,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FieldLabel, Input, Select } from "@/components/ui/Input";
+import { Modal } from "@/components/ui/Modal";
 import { useAuth } from "@/contexts/AuthContext";
 import { useI18n } from "@/contexts/I18nContext";
 import {
@@ -35,8 +42,17 @@ import {
 
 type TransactTab = "TRANSFER" | "DEPOSIT" | "WITHDRAWAL";
 type Step = "FORM" | "CONFIRM" | "RECEIPT";
+type ScheduleMode = "IMMEDIATE" | "ONE_TIME" | "MONTHLY";
 type LookupInfo = components["schemas"]["AccountLookupResponse"];
 type TxnResp = components["schemas"]["TransactionResponse"];
+type ScheduledResp = components["schemas"]["ScheduledTransferResponse"];
+
+function defaultScheduledLocal(): string {
+  const dt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  dt.setMinutes(0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:00`;
+}
 
 const TAB_THEME: Record<
   TransactTab,
@@ -95,9 +111,88 @@ export function TransactPage() {
   const [category, setCategory] = useState<TransactionCategory>("TRANSFER");
   const [memo, setMemo] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+  const [lockedFxQuote, setLockedFxQuote] = useState<typeof fxQuoteQuery.data | null>(null);
+  const [needsQuoteRefresh, setNeedsQuoteRefresh] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [enrollmentRequired, setEnrollmentRequired] = useState(false);
+  const [stepUpModalOpen, setStepUpModalOpen] = useState(false);
+  const [stepUpCode, setStepUpCode] = useState("");
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
+  const [stepUpBusy, setStepUpBusy] = useState(false);
+  const [favoriteNickname, setFavoriteNickname] = useState("");
+  const [savingFavorite, setSavingFavorite] = useState(false);
+  const [scheduleMode, setScheduleMode] = useState<ScheduleMode>("IMMEDIATE");
+  const [scheduledAtInput, setScheduledAtInput] = useState<string>(() => defaultScheduledLocal());
+  const [dayOfMonthInput, setDayOfMonthInput] = useState<string>("1");
+  const [scheduledReceipt, setScheduledReceipt] = useState<ScheduledResp | null>(null);
   const [receipt, setReceipt] = useState<TxnResp | null>(null);
+
+  const scheduledTransfersQuery = useQuery({
+    queryKey: ["scheduled-transfers"],
+    enabled: tab === "TRANSFER",
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/api/v1/scheduled-transfers");
+      if (error || !data) throw error ?? new Error("Failed to load scheduled transfers");
+      return data;
+    },
+  });
+
+  async function handleScheduledAction(id: string, action: "PAUSE" | "RESUME" | "CANCEL") {
+    await apiClient.PATCH("/api/v1/scheduled-transfers/{schedule_id}", {
+      params: { path: { schedule_id: id } },
+      body: { action },
+    });
+    void queryClient.invalidateQueries({ queryKey: ["scheduled-transfers"] });
+  }
+
+  const beneficiariesQuery = useQuery({
+    queryKey: ["beneficiaries"],
+    enabled: tab === "TRANSFER",
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/api/v1/beneficiaries");
+      if (error || !data) throw error ?? new Error("Failed to load beneficiaries");
+      return data;
+    },
+  });
+
+  const savedBeneficiaries = beneficiariesQuery.data?.items ?? [];
+  const isAlreadyFavorite = savedBeneficiaries.some(
+    (b) => b.account_number === recipientNumber.trim(),
+  );
+
+  async function handleSaveFavorite() {
+    if (
+      lookupState.status !== "found" ||
+      !lookupState.data.can_receive ||
+      !favoriteNickname.trim() ||
+      savingFavorite
+    ) {
+      return;
+    }
+    setSavingFavorite(true);
+    try {
+      const { error } = await apiClient.POST("/api/v1/beneficiaries", {
+        body: {
+          account_number: lookupState.data.account_number,
+          nickname: favoriteNickname.trim(),
+        },
+      });
+      if (!error) {
+        setFavoriteNickname("");
+        void queryClient.invalidateQueries({ queryKey: ["beneficiaries"] });
+      }
+    } finally {
+      setSavingFavorite(false);
+    }
+  }
+
+  async function handleDeleteFavorite(id: string) {
+    await apiClient.DELETE("/api/v1/beneficiaries/{beneficiary_id}", {
+      params: { path: { beneficiary_id: id } },
+    });
+    void queryClient.invalidateQueries({ queryKey: ["beneficiaries"] });
+  }
 
   const accountsQuery = useQuery({
     queryKey: ["accounts"],
@@ -134,6 +229,7 @@ export function TransactPage() {
     setIdempotencyKey(null);
     setSubmitError(null);
     setReceipt(null);
+    setScheduledReceipt(null);
     setSearchParams({ tab: next });
     if (next === "TRANSFER") setCategory("TRANSFER");
     else if (next === "DEPOSIT") setCategory("SALARY");
@@ -199,34 +295,74 @@ export function TransactPage() {
     selectedAccount !== null &&
     recipientNumber.trim() === selectedAccount.account_number;
 
-  const isCurrencyMismatch =
+  const isCrossCurrency =
     tab === "TRANSFER" &&
     lookupState.status === "found" &&
     lookupState.data.currency_code !== currency;
+
+  const fxQuoteQuery = useQuery({
+    queryKey: [
+      "fx-quote",
+      currency,
+      lookupState.status === "found" ? lookupState.data.currency_code : null,
+      amountValidation.valid ? amountValidation.normalized : null,
+    ],
+    enabled:
+      isCrossCurrency &&
+      lookupState.status === "found" &&
+      amountValidation.valid,
+    queryFn: async () => {
+      if (lookupState.status !== "found" || !amountValidation.valid) return null;
+      const { data, error } = await apiClient.GET("/api/v1/fx/quote", {
+        params: {
+          query: {
+            from_currency: currency,
+            to_currency: lookupState.data.currency_code,
+            amount: amountValidation.normalized,
+          },
+        },
+      });
+      if (error || !data) throw error ?? new Error("Failed to fetch FX quote");
+      return data;
+    },
+  });
+
+  const parsedDayOfMonth = Number.parseInt(dayOfMonthInput, 10);
+  const isScheduleValid =
+    tab !== "TRANSFER" ||
+    scheduleMode === "IMMEDIATE" ||
+    (scheduleMode === "ONE_TIME"
+      ? !Number.isNaN(new Date(scheduledAtInput).getTime()) &&
+        new Date(scheduledAtInput).getTime() > Date.now()
+      : Number.isInteger(parsedDayOfMonth) && parsedDayOfMonth >= 1 && parsedDayOfMonth <= 31);
 
   const canReview =
     selectedAccount !== null &&
     amountValidation.valid &&
     !isSameAccount &&
-    !isCurrencyMismatch &&
+    isScheduleValid &&
+    (!isCrossCurrency || scheduleMode !== "IMMEDIATE" || Boolean(fxQuoteQuery.data)) &&
     (tab !== "TRANSFER" ||
       (recipientNumber.trim().length >= 6 &&
-        lookupState.status !== "loading" &&
-        (lookupState.status !== "found" || lookupState.data.can_receive)));
+        lookupState.status === "found" &&
+        lookupState.data.can_receive));
 
   function handleReview(e: FormEvent) {
     e.preventDefault();
     if (!canReview) return;
     setSubmitError(null);
+    setNeedsQuoteRefresh(false);
+    setLockedFxQuote(isCrossCurrency ? (fxQuoteQuery.data ?? null) : null);
     // Lock a single Idempotency-Key UUID v4 for this confirmed action (FR-TXN-002)
     setIdempotencyKey(createIdempotencyKey());
     setStep("CONFIRM");
   }
 
-  async function handleConfirmSubmit() {
+  async function handleConfirmSubmit(overrideStepUpToken?: string) {
     if (!selectedAccount || !amountValidation.valid || !idempotencyKey || submitting) return;
     setSubmitting(true);
     setSubmitError(null);
+    setEnrollmentRequired(false);
 
     try {
       const normalizedAmount = amountValidation.normalized;
@@ -250,7 +386,12 @@ export function TransactPage() {
         setReceipt(data);
       } else if (tab === "WITHDRAWAL") {
         const { data, error } = await apiClient.POST("/api/v1/transactions/withdrawals", {
-          params: { header: { "Idempotency-Key": idempotencyKey } },
+          params: {
+            header: {
+              "Idempotency-Key": idempotencyKey,
+              ...(overrideStepUpToken ? { "X-Step-Up-Token": overrideStepUpToken } : {}),
+            },
+          },
           body: {
             source_account_id: selectedAccount.id,
             amount: normalizedAmount,
@@ -260,13 +401,88 @@ export function TransactPage() {
           },
         });
         if (error || !data) {
-          setSubmitError(extractApiError(error, language).message);
+          const parsed = extractApiError(error, language);
+          if (parsed.code === "MFA_STEP_UP_REQUIRED") {
+            setStepUpError(null);
+            setStepUpModalOpen(true);
+            return;
+          }
+          if (parsed.code === "MFA_ENROLLMENT_REQUIRED") {
+            setEnrollmentRequired(true);
+          }
+          setSubmitError(parsed.message);
           return;
         }
         setReceipt(data);
+      } else if (scheduleMode !== "IMMEDIATE") {
+        const scheduledIso =
+          scheduleMode === "ONE_TIME" ? new Date(scheduledAtInput).toISOString() : null;
+        const { data, error } = await apiClient.POST("/api/v1/scheduled-transfers", {
+          params: {
+            header: {
+              "Idempotency-Key": idempotencyKey,
+              ...(overrideStepUpToken ? { "X-Step-Up-Token": overrideStepUpToken } : {}),
+            },
+          },
+          body: {
+            source_account_id: selectedAccount.id,
+            destination_account_number: recipientNumber.trim(),
+            amount: normalizedAmount,
+            currency_code: currency,
+            category,
+            schedule_type: scheduleMode,
+            scheduled_at: scheduledIso,
+            day_of_month: scheduleMode === "MONTHLY" ? parsedDayOfMonth : null,
+            description: trimmedMemo,
+          },
+        });
+        if (error || !data) {
+          const parsed = extractApiError(error, language);
+          if (parsed.code === "MFA_STEP_UP_REQUIRED") {
+            setStepUpError(null);
+            setStepUpModalOpen(true);
+            return;
+          }
+          if (parsed.code === "MFA_ENROLLMENT_REQUIRED") {
+            setEnrollmentRequired(true);
+          }
+          if (parsed.code === "IDEMPOTENCY_PAYLOAD_MISMATCH") {
+            setIdempotencyKey(createIdempotencyKey());
+          }
+          setSubmitError(parsed.message);
+          return;
+        }
+        setScheduledReceipt(data);
+        setReceipt(null);
+        setStep("FORM");
+        setIdempotencyKey(null);
+        setAmountInput("");
+        setRecipientNumber("");
+        setLookupState({ status: "idle" });
+        setScheduleMode("IMMEDIATE");
+        setMemo("");
+        void queryClient.invalidateQueries({ queryKey: ["scheduled-transfers"] });
+        return;
       } else {
+        let activeKey = idempotencyKey;
+        let activeQuote = lockedFxQuote;
+        if (needsQuoteRefresh && isCrossCurrency) {
+          const refreshed = await fxQuoteQuery.refetch();
+          if (refreshed.data) {
+            activeQuote = refreshed.data;
+            setLockedFxQuote(refreshed.data);
+          }
+          activeKey = createIdempotencyKey();
+          setIdempotencyKey(activeKey);
+          setNeedsQuoteRefresh(false);
+        }
         const { data, error } = await apiClient.POST("/api/v1/transactions/transfers", {
-          params: { header: { "Idempotency-Key": idempotencyKey } },
+          params: {
+            header: {
+              "Idempotency-Key": activeKey,
+              ...(overrideStepUpToken ? { "X-Step-Up-Token": overrideStepUpToken } : {}),
+            },
+          },
           body: {
             source_account_id: selectedAccount.id,
             destination_account_number: recipientNumber.trim(),
@@ -274,10 +490,28 @@ export function TransactPage() {
             currency_code: currency,
             category,
             memo: trimmedMemo,
+            ...(isCrossCurrency && activeQuote
+              ? { expected_rate: activeQuote.effective_rate }
+              : {}),
           },
         });
         if (error || !data) {
-          setSubmitError(extractApiError(error, language).message);
+          const parsed = extractApiError(error, language);
+          if (parsed.code === "MFA_STEP_UP_REQUIRED") {
+            setStepUpError(null);
+            setStepUpModalOpen(true);
+            return;
+          }
+          if (parsed.code === "MFA_ENROLLMENT_REQUIRED") {
+            setEnrollmentRequired(true);
+          }
+          if (
+            parsed.code === "FX_RATE_SLIPPAGE" ||
+            parsed.code === "IDEMPOTENCY_PAYLOAD_MISMATCH"
+          ) {
+            setNeedsQuoteRefresh(true);
+          }
+          setSubmitError(parsed.message);
           return;
         }
         setReceipt(data);
@@ -294,6 +528,37 @@ export function TransactPage() {
     }
   }
 
+  async function handleStepUpVerify(e: FormEvent) {
+    e.preventDefault();
+    if (!amountValidation.valid || !stepUpCode.trim() || stepUpBusy || tab === "DEPOSIT") return;
+    setStepUpBusy(true);
+    setStepUpError(null);
+    try {
+      const { data, error } = await apiClient.POST("/api/v1/auth/mfa/step-up", {
+        body: {
+          code: stepUpCode.trim(),
+          action:
+            tab === "WITHDRAWAL"
+              ? "WITHDRAWAL"
+              : scheduleMode !== "IMMEDIATE"
+                ? "SCHEDULED_TRANSFER"
+                : "TRANSFER",
+          amount: amountValidation.normalized,
+          currency_code: currency,
+        },
+      });
+      if (error || !data) {
+        setStepUpError(extractApiError(error, language).message);
+        return;
+      }
+      setStepUpModalOpen(false);
+      setStepUpCode("");
+      await handleConfirmSubmit(data.step_up_token);
+    } finally {
+      setStepUpBusy(false);
+    }
+  }
+
   function resetForNew() {
     setStep("FORM");
     setAmountInput("");
@@ -303,6 +568,8 @@ export function TransactPage() {
     setIdempotencyKey(null);
     setSubmitError(null);
     setReceipt(null);
+    setScheduledReceipt(null);
+    setScheduleMode("IMMEDIATE");
   }
 
   if (!accountsQuery.isLoading && eligibleAccounts.length === 0) {
@@ -398,7 +665,7 @@ export function TransactPage() {
                   {eligibleAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
                       {acc.currency_code} · {maskAccountNumber(acc.account_number)} (
-                      {formatMoney(acc.ledger_balance, acc.currency_code)})
+                      {formatMoney(acc.available_balance, acc.currency_code)})
                     </option>
                   ))}
                 </Select>
@@ -407,6 +674,46 @@ export function TransactPage() {
               {/* Recipient Lookup for Transfer */}
               {tab === "TRANSFER" && (
                 <div>
+                  {savedBeneficiaries.length > 0 && (
+                    <div className="mb-3">
+                      <FieldLabel>{ui.transact.favoritesLabel}</FieldLabel>
+                      <div className="flex flex-wrap gap-1.5">
+                        {savedBeneficiaries.map((ben) => {
+                          const selected = recipientNumber.trim() === ben.account_number;
+                          return (
+                            <div
+                              key={ben.id}
+                              className={`inline-flex items-center gap-1 rounded-full border pl-2.5 pr-1 py-1 text-xs transition-colors ${
+                                selected
+                                  ? "border-accent bg-accent/15 text-fg font-semibold"
+                                  : "border-line bg-elevated text-muted hover:text-fg"
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setRecipientNumber(ben.account_number)}
+                                className="flex cursor-pointer items-center gap-1"
+                              >
+                                <Star className="h-3 w-3 text-amber-400" />
+                                <span>{ben.nickname}</span>
+                                <span className="text-[10px] opacity-75">
+                                  ({ben.currency_code} · {maskAccountNumber(ben.account_number)})
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${ben.nickname}`}
+                                onClick={() => void handleDeleteFavorite(ben.id)}
+                                className="cursor-pointer rounded-full p-0.5 text-muted hover:text-debit"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   <FieldLabel htmlFor="txn-recipient">
                     {ui.transact.recipientAccountNumber}
                   </FieldLabel>
@@ -435,24 +742,124 @@ export function TransactPage() {
                         className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-elevated/70 px-3 py-2"
                       >
                         <Badge
-                          variant={
-                            lookupState.data.can_receive && !isCurrencyMismatch ? "credit" : "debit"
-                          }
+                          variant={lookupState.data.can_receive ? "credit" : "debit"}
                         >
                           {lookupState.data.currency_code}
                         </Badge>
                         <span className="font-semibold text-fg">
                           {lookupState.data.recipient_display_name}
                         </span>
-                        {isCurrencyMismatch && (
-                          <span className="text-debit">{ui.transact.currencyMismatchHint}</span>
+                        {isCrossCurrency && (
+                          <Badge variant="info">{ui.transact.fxConversionBadge}</Badge>
                         )}
                         {!lookupState.data.can_receive && (
                           <span className="text-debit">{ui.transact.recipientCannotReceive}</span>
                         )}
                       </div>
                     )}
+                    {!isSameAccount &&
+                      lookupState.status === "found" &&
+                      lookupState.data.can_receive &&
+                      !isAlreadyFavorite && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <Input
+                            value={favoriteNickname}
+                            onChange={(e) => setFavoriteNickname(e.target.value)}
+                            placeholder={ui.transact.favoriteNicknamePlaceholder}
+                            maxLength={80}
+                            className="h-8 text-xs"
+                          />
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={!favoriteNickname.trim() || savingFavorite}
+                            onClick={() => void handleSaveFavorite()}
+                          >
+                            <Star className="h-3.5 w-3.5 text-amber-400" />
+                            <span>{ui.transact.saveFavoriteBtn}</span>
+                          </Button>
+                        </div>
+                      )}
+                    {isCrossCurrency && amountValidation.valid && (
+                      <div className="mt-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs">
+                        {fxQuoteQuery.isLoading ? (
+                          <span className="text-muted">{ui.transact.fxLoadingQuote}</span>
+                        ) : fxQuoteQuery.data ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-muted">
+                              {ui.transact.fxRateLabel}: 1 {fxQuoteQuery.data.from_currency} ={" "}
+                              {fxQuoteQuery.data.effective_rate} {fxQuoteQuery.data.to_currency}
+                            </span>
+                            <span className="font-bold text-fg">
+                              {ui.transact.fxRecipientReceives}:{" "}
+                              {formatMoney(
+                                fxQuoteQuery.data.destination_amount,
+                                fxQuoteQuery.data.to_currency,
+                                { showSymbol: true, showCode: true },
+                              )}
+                            </span>
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
                   </div>
+                </div>
+              )}
+
+              {/* Schedule / Timing Selector (Transfers only) */}
+              {tab === "TRANSFER" && (
+                <div className="space-y-3 rounded-xl border border-line bg-elevated/40 p-3.5">
+                  <FieldLabel>{ui.transact.scheduleModeLabel}</FieldLabel>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: "IMMEDIATE", label: ui.transact.scheduleImmediate },
+                        { id: "ONE_TIME", label: ui.transact.scheduleOneTime },
+                        { id: "MONTHLY", label: ui.transact.scheduleMonthly },
+                      ] as const
+                    ).map((opt) => {
+                      const active = scheduleMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setScheduleMode(opt.id)}
+                          className={`cursor-pointer rounded-lg border px-2 py-2 text-xs font-semibold transition-colors ${
+                            active
+                              ? TAB_THEME.TRANSFER.pillActive
+                              : "border-line bg-surface text-muted hover:text-fg"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {scheduleMode === "ONE_TIME" && (
+                    <div>
+                      <FieldLabel htmlFor="scheduled-at">{ui.transact.scheduledAtLabel}</FieldLabel>
+                      <Input
+                        id="scheduled-at"
+                        type="datetime-local"
+                        value={scheduledAtInput}
+                        onChange={(e) => setScheduledAtInput(e.target.value)}
+                      />
+                    </div>
+                  )}
+                  {scheduleMode === "MONTHLY" && (
+                    <div>
+                      <FieldLabel htmlFor="day-of-month">{ui.transact.dayOfMonthLabel}</FieldLabel>
+                      <Input
+                        id="day-of-month"
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={dayOfMonthInput}
+                        onChange={(e) => setDayOfMonthInput(e.target.value)}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -553,6 +960,28 @@ export function TransactPage() {
                   </dd>
                 </div>
               )}
+              {tab === "TRANSFER" && isCrossCurrency && (lockedFxQuote ?? fxQuoteQuery.data) && (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-muted">{ui.transact.fxRateLabel}</dt>
+                    <dd className="font-medium text-fg">
+                      1 {(lockedFxQuote ?? fxQuoteQuery.data)!.from_currency} ={" "}
+                      {(lockedFxQuote ?? fxQuoteQuery.data)!.effective_rate}{" "}
+                      {(lockedFxQuote ?? fxQuoteQuery.data)!.to_currency}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-muted">{ui.transact.fxRecipientReceives}</dt>
+                    <dd className="font-bold text-credit">
+                      {formatMoney(
+                        (lockedFxQuote ?? fxQuoteQuery.data)!.destination_amount,
+                        (lockedFxQuote ?? fxQuoteQuery.data)!.to_currency,
+                        { showSymbol: true, showCode: true },
+                      )}
+                    </dd>
+                  </div>
+                </>
+              )}
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted">{ui.transact.category}</dt>
                 <dd className="font-medium text-fg">{shared.category[category]}</dd>
@@ -577,10 +1006,17 @@ export function TransactPage() {
             {submitError && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300"
+                className="space-y-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300"
               >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{submitError}</span>
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{submitError}</span>
+                </div>
+                {enrollmentRequired && (
+                  <Link to="/profile" className="inline-block font-semibold underline">
+                    {ui.transact.goToProfileMfa}
+                  </Link>
+                )}
               </div>
             )}
 
@@ -592,6 +1028,9 @@ export function TransactPage() {
                 onClick={() => {
                   setStep("FORM");
                   setSubmitError(null);
+                  setEnrollmentRequired(false);
+                  setNeedsQuoteRefresh(false);
+                  setLockedFxQuote(null);
                   setIdempotencyKey(null);
                 }}
                 className="sm:w-1/3"
@@ -601,7 +1040,7 @@ export function TransactPage() {
               <Button
                 size="lg"
                 disabled={submitting}
-                onClick={handleConfirmSubmit}
+                onClick={() => void handleConfirmSubmit()}
                 data-testid="confirm-txn-btn"
                 className={`flex-1 ${TAB_THEME[tab].button}`}
               >
@@ -612,7 +1051,9 @@ export function TransactPage() {
                     : submitError
                       ? ui.transact.retryWithSameKey
                       : tab === "TRANSFER"
-                        ? ui.transact.confirmTransferBtn
+                        ? scheduleMode !== "IMMEDIATE"
+                          ? ui.transact.confirmScheduleBtn
+                          : ui.transact.confirmTransferBtn
                         : tab === "DEPOSIT"
                           ? ui.transact.confirmDepositBtn
                           : ui.transact.confirmWithdrawBtn}
@@ -658,6 +1099,18 @@ export function TransactPage() {
                   {receipt.id}
                 </dd>
               </div>
+              {receipt.destination_amount && receipt.destination_currency_code && (
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-muted">{ui.transact.fxRecipientReceives}</dt>
+                  <dd className="font-bold text-credit">
+                    {formatMoney(receipt.destination_amount, receipt.destination_currency_code, {
+                      showSymbol: true,
+                      showCode: true,
+                    })}{" "}
+                    {receipt.exchange_rate_applied ? `(@ ${receipt.exchange_rate_applied})` : ""}
+                  </dd>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted">{ui.transact.category}</dt>
                 <dd className="font-medium text-fg">{shared.category[receipt.category]}</dd>
@@ -693,6 +1146,143 @@ export function TransactPage() {
           </CardContent>
         </Card>
       )}
+      {tab === "TRANSFER" && step === "FORM" && (
+        <Card>
+          <CardContent className="space-y-3.5 p-5">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="h-4 w-4 text-sky-500" />
+              <h2 className="text-sm font-bold text-fg">{ui.transact.scheduledListTitle}</h2>
+            </div>
+            {scheduledReceipt && (
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>
+                  {ui.transact.scheduledSuccessTitle}: {scheduledReceipt.amount}{" "}
+                  {scheduledReceipt.currency_code} →{" "}
+                  {maskAccountNumber(scheduledReceipt.destination_account_number)}
+                </span>
+              </div>
+            )}
+            {(scheduledTransfersQuery.data?.items ?? []).length === 0 ? (
+              <p className="text-xs text-muted">—</p>
+            ) : (
+              <div className="space-y-2.5">
+                {(scheduledTransfersQuery.data?.items ?? []).map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-elevated/40 p-3 text-xs"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-fg tabular-nums">
+                          {formatMoney(item.amount, item.currency_code, {
+                            showSymbol: true,
+                            showCode: true,
+                          })}
+                        </span>
+                        <span className="font-mono-code text-muted">
+                          → {maskAccountNumber(item.destination_account_number)}
+                        </span>
+                        <Badge
+                          variant={
+                            item.status === "ACTIVE" || item.status === "COMPLETED"
+                              ? "credit"
+                              : item.status === "PAUSED"
+                                ? "warn"
+                                : "neutral"
+                          }
+                        >
+                          {item.status}
+                        </Badge>
+                      </div>
+                      <div className="text-[11px] text-muted">
+                        {item.schedule_type === "MONTHLY"
+                          ? `${ui.transact.scheduleMonthlyDay} ${item.day_of_month}`
+                          : ui.transact.scheduleOneTimeBadge}{" "}
+                        · {ui.transact.scheduledNextRun}:{" "}
+                        {formatTimestamp(item.next_run_at, {
+                          locale: language,
+                          timezone: user?.timezone,
+                        })}
+                      </div>
+                      {item.last_error && (
+                        <div className="text-[11px] text-rose-500">{item.last_error}</div>
+                      )}
+                    </div>
+                    {(item.status === "ACTIVE" || item.status === "PAUSED") && (
+                      <div className="flex items-center gap-1.5">
+                        {item.status === "ACTIVE" ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void handleScheduledAction(item.id, "PAUSE")}
+                          >
+                            <Pause className="h-3 w-3" />
+                            <span>{ui.transact.schedulePause}</span>
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => void handleScheduledAction(item.id, "RESUME")}
+                          >
+                            <Play className="h-3 w-3" />
+                            <span>{ui.transact.scheduleResume}</span>
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void handleScheduledAction(item.id, "CANCEL")}
+                          aria-label={ui.transact.scheduleCancel}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+      {/* Step-Up MFA Verification Modal */}
+      <Modal
+        open={stepUpModalOpen}
+        onClose={() => {
+          if (!stepUpBusy) setStepUpModalOpen(false);
+        }}
+        title={ui.transact.stepUpTitle}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleStepUpVerify} className="space-y-4">
+          <p className="text-xs text-muted">{ui.transact.stepUpSubtitle}</p>
+          {stepUpError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300"
+            >
+              {stepUpError}
+            </div>
+          )}
+          <div>
+            <FieldLabel htmlFor="step-up-code">{ui.transact.stepUpCodeLabel}</FieldLabel>
+            <Input
+              id="step-up-code"
+              value={stepUpCode}
+              onChange={(e) => setStepUpCode(e.target.value)}
+              placeholder="123456"
+              maxLength={16}
+              autoFocus
+              required
+            />
+          </div>
+          <Button type="submit" size="lg" disabled={stepUpBusy} className="w-full">
+            {stepUpBusy ? ui.transact.stepUpVerifying : ui.transact.stepUpVerifyBtn}
+          </Button>
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   Home,
+  MailWarning,
   Moon,
   ShieldCheck,
   Sparkles,
@@ -214,6 +215,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Page Body */}
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-24 lg:px-6 lg:pb-10">
+          {user && !user.email_verified && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+              <div className="flex items-center gap-2">
+                <MailWarning className="h-4 w-4 shrink-0" />
+                <span>{ui.auth.emailUnverifiedBanner}</span>
+              </div>
+              <NavLink to="/verify-email" className="font-semibold underline">
+                {ui.auth.verifyNowLink}
+              </NavLink>
+            </div>
+          )}
           {children}
         </main>
       </div>

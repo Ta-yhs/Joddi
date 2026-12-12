@@ -13,8 +13,11 @@ import {
 } from "lucide-react";
 import {
   CURRENCY_META,
+  classifyTransactionForUser,
+  compareAmounts,
   formatMoney,
   formatTimestamp,
+  sumAmounts,
   type CurrencyCode,
 } from "@joddi/shared";
 import { apiClient } from "@/api/client";
@@ -74,30 +77,27 @@ export function DashboardPage() {
 
   const spendingSlices = useMemo<SpendingSlice[]>(() => {
     const items = txnsQuery.data?.items ?? [];
-    const totals = new Map<string, number>();
+    const grouped = new Map<string, string[]>();
 
     for (const txn of items) {
-      if (txn.status !== "COMPLETED") continue;
-      const isOutgoing =
-        txn.type === "WITHDRAWAL" ||
-        (txn.type === "TRANSFER" &&
-          Boolean(txn.source_account_id && ownedAccountIds.has(txn.source_account_id)));
-      if (!isOutgoing) continue;
-      const val = Number.parseFloat(txn.amount);
-      if (!Number.isFinite(val) || val <= 0) continue;
-      totals.set(txn.category, (totals.get(txn.category) ?? 0) + val);
+      const classified = classifyTransactionForUser(txn, ownedAccountIds);
+      if (!classified.isOutgoingSpending) continue;
+      if (compareAmounts(txn.amount, "0") <= 0) continue;
+      const existing = grouped.get(txn.category);
+      if (existing) {
+        existing.push(txn.amount);
+      } else {
+        grouped.set(txn.category, [txn.amount]);
+      }
     }
 
-    const decimals = CURRENCY_META[selectedCurrency].minorUnits;
-    return Array.from(totals.entries())
-      .map(([category, amount]) => ({
+    return Array.from(grouped.entries())
+      .map(([category, amounts]) => ({
         category,
-        label:
-          shared.category[category as keyof typeof shared.category] ?? category,
-        amount,
-        amountStr: amount.toFixed(decimals),
+        label: shared.category[category as keyof typeof shared.category] ?? category,
+        amountStr: sumAmounts(amounts, selectedCurrency),
       }))
-      .sort((a, b) => b.amount - a.amount);
+      .sort((a, b) => compareAmounts(b.amountStr, a.amountStr));
   }, [txnsQuery.data, ownedAccountIds, selectedCurrency, shared]);
 
   if (isAdmin) {
@@ -337,14 +337,9 @@ export function DashboardPage() {
           ) : (
             <div className="divide-y divide-line">
               {recentFive.map((txn) => {
-                const isCredit =
-                  txn.type === "DEPOSIT" ||
-                  (txn.type === "REVERSAL" &&
-                    Boolean(txn.destination_account_id && ownedAccountIds.has(txn.destination_account_id))) ||
-                  (txn.type === "TRANSFER" &&
-                    Boolean(txn.destination_account_id && ownedAccountIds.has(txn.destination_account_id)) &&
-                    !(txn.source_account_id && ownedAccountIds.has(txn.source_account_id)));
-                const sign = isCredit ? "+" : "-";
+                const { isCredit, isSelfTransfer, displayAmount, displayCurrency } =
+                  classifyTransactionForUser(txn, ownedAccountIds);
+                const sign = isCredit ? "+" : isSelfTransfer ? "" : "-";
                 return (
                   <div
                     key={txn.id}
@@ -376,7 +371,7 @@ export function DashboardPage() {
                       }`}
                     >
                       {maskValue(
-                        `${sign}${formatMoney(txn.amount, txn.currency_code, { showSymbol: true })}`,
+                        `${sign}${formatMoney(displayAmount, displayCurrency, { showSymbol: true })}`,
                       )}
                     </div>
                   </div>

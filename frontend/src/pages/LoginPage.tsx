@@ -9,6 +9,9 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { useTheme } from "@/contexts/ThemeContext";
 
+const ENABLE_DEMO_LOGIN =
+  import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === "true";
+
 const DEMO_CUSTOMER = {
   email: "somchai@joddi.demo",
   password: "DemoCustomer!2026",
@@ -103,35 +106,36 @@ export function LoginPage() {
           <h1 className="text-xl font-bold tracking-tight text-fg">{ui.auth.welcomeBack}</h1>
           <p className="mt-1 text-sm text-muted">{ui.auth.signInSubtitle}</p>
 
-          {/* 1-Click Demo Credentials */}
-          <div className="mt-5 rounded-xl border border-line bg-elevated/70 p-3.5">
-            <div className="text-xs font-semibold text-fg">{ui.auth.demoAccessTitle}</div>
-            <p className="mt-0.5 text-[11px] text-muted">{ui.auth.demoHint}</p>
-            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-testid="demo-customer-btn"
-                onClick={() => fillDemo(DEMO_CUSTOMER)}
-                className="justify-start"
-              >
-                <UserCheck className="h-3.5 w-3.5 text-sky-400" />
-                <span className="truncate">{ui.auth.demoCustomerBtn}</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-testid="demo-admin-btn"
-                onClick={() => fillDemo(DEMO_ADMIN)}
-                className="justify-start"
-              >
-                <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
-                <span className="truncate">{ui.auth.demoAdminBtn}</span>
-              </Button>
+          {ENABLE_DEMO_LOGIN && (
+            <div className="mt-5 rounded-xl border border-line bg-elevated/70 p-3.5">
+              <div className="text-xs font-semibold text-fg">{ui.auth.demoAccessTitle}</div>
+              <p className="mt-0.5 text-[11px] text-muted">{ui.auth.demoHint}</p>
+              <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="demo-customer-btn"
+                  onClick={() => fillDemo(DEMO_CUSTOMER)}
+                  className="justify-start"
+                >
+                  <UserCheck className="h-3.5 w-3.5 text-sky-400" />
+                  <span className="truncate">{ui.auth.demoCustomerBtn}</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="demo-admin-btn"
+                  onClick={() => fillDemo(DEMO_ADMIN)}
+                  className="justify-start"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
+                  <span className="truncate">{ui.auth.demoAdminBtn}</span>
+                </Button>
+              </div>
             </div>
-          </div>
+          )}
 
           {errorMessage && (
             <div
@@ -158,7 +162,12 @@ export function LoginPage() {
             </div>
 
             <div>
-              <FieldLabel htmlFor="login-password">{ui.auth.password}</FieldLabel>
+              <div className="flex items-center justify-between">
+                <FieldLabel htmlFor="login-password">{ui.auth.password}</FieldLabel>
+                <Link to="/forgot-password" className="mb-1.5 text-xs font-medium text-link hover:underline">
+                  {ui.auth.forgotPasswordLink}
+                </Link>
+              </div>
               <Input
                 id="login-password"
                 type="password"

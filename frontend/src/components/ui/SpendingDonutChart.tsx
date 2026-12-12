@@ -1,11 +1,10 @@
 import { useMemo, useState } from "react";
-import { formatMoney, type CurrencyCode } from "@joddi/shared";
+import { compareAmounts, formatMoney, ratioOfAmounts, sumAmounts, type CurrencyCode } from "@joddi/shared";
 import { usePrivacy } from "@/contexts/PrivacyContext";
 
 export interface SpendingSlice {
   category: string;
   label: string;
-  amount: number;
   amountStr: string;
 }
 
@@ -33,17 +32,20 @@ export function SpendingDonutChart({
   const { maskValue } = usePrivacy();
   const [hovered, setHovered] = useState<string | null>(null);
 
-  const { total, segments } = useMemo(() => {
-    const sum = slices.reduce((acc, s) => acc + s.amount, 0);
-    if (sum <= 0) {
-      return { total: 0, segments: [] };
+  const { totalStr, segments } = useMemo(() => {
+    const sum = sumAmounts(
+      slices.map((s) => s.amountStr),
+      currency,
+    );
+    if (compareAmounts(sum, "0") <= 0) {
+      return { totalStr: sum, segments: [] };
     }
     const radius = 58;
     const circumference = 2 * Math.PI * radius;
     let offset = 0;
 
     const segs = slices.map((s) => {
-      const ratio = s.amount / sum;
+      const ratio = ratioOfAmounts(s.amountStr, sum);
       const length = ratio * circumference;
       const seg = {
         ...s,
@@ -56,10 +58,10 @@ export function SpendingDonutChart({
       return seg;
     });
 
-    return { total: sum, segments: segs };
-  }, [slices]);
+    return { totalStr: sum, segments: segs };
+  }, [slices, currency]);
 
-  if (total <= 0 || segments.length === 0) {
+  if (compareAmounts(totalStr, "0") <= 0 || segments.length === 0) {
     return (
       <div className="flex h-44 items-center justify-center rounded-xl border border-dashed border-line bg-elevated/40 px-4 text-center text-xs text-muted">
         {emptyLabel}
@@ -71,7 +73,7 @@ export function SpendingDonutChart({
   const centerLabel = activeSeg ? activeSeg.label : totalLabel;
   const centerAmount = activeSeg
     ? formatMoney(activeSeg.amountStr, currency, { showSymbol: true, showCode: false })
-    : formatMoney(total.toFixed(currency === "LAK" ? 0 : 2), currency, {
+    : formatMoney(totalStr, currency, {
         showSymbol: true,
         showCode: false,
       });

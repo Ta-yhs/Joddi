@@ -2,11 +2,12 @@ import { useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Calendar, Filter, ReceiptText, RotateCcw, ShieldAlert } from "lucide-react";
 import {
+  classifyTransactionForUser,
   formatMoney,
   formatTimestamp,
   type CurrencyCode,
 } from "@joddi/shared";
-import { apiClient } from "@/api/client";
+import { apiClient, extractApiError } from "@/api/client";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -26,7 +27,14 @@ import {
   type TransactionType,
 } from "@/lib/format";
 
-const TXN_TYPES: TransactionType[] = ["DEPOSIT", "WITHDRAWAL", "TRANSFER", "REVERSAL"];
+const TXN_TYPES: TransactionType[] = [
+  "DEPOSIT",
+  "WITHDRAWAL",
+  "TRANSFER",
+  "FEE",
+  "INTEREST",
+  "REVERSAL",
+];
 const TXN_STATUSES: TransactionStatus[] = [
   "COMPLETED",
   "REVERSED",
@@ -292,14 +300,9 @@ export function TransactionsPage() {
           ) : (
             <div className="divide-y divide-line">
               {items.map((txn) => {
-                const isCredit =
-                  txn.type === "DEPOSIT" ||
-                  (txn.type === "REVERSAL" &&
-                    Boolean(txn.destination_account_id && ownedIds.has(txn.destination_account_id))) ||
-                  (txn.type === "TRANSFER" &&
-                    Boolean(txn.destination_account_id && ownedIds.has(txn.destination_account_id)) &&
-                    !(txn.source_account_id && ownedIds.has(txn.source_account_id)));
-                const sign = isCredit ? "+" : "-";
+                const { isCredit, isSelfTransfer, displayAmount, displayCurrency } =
+                  classifyTransactionForUser(txn, ownedIds);
+                const sign = isCredit ? "+" : isSelfTransfer ? "" : "-";
                 return (
                   <button
                     key={txn.id}
@@ -337,9 +340,9 @@ export function TransactionsPage() {
                       }`}
                     >
                       {maskValue(
-                        `${sign}${formatMoney(txn.amount, txn.currency_code, { showSymbol: true })}`,
+                        `${sign}${formatMoney(displayAmount, displayCurrency, { showSymbol: true })}`,
                       )}
-                      <div className="text-[11px] font-normal text-muted">{txn.currency_code}</div>
+                      <div className="text-[11px] font-normal text-muted">{displayCurrency}</div>
                     </div>
                   </button>
                 );
@@ -369,8 +372,12 @@ export function TransactionsPage() {
         onClose={() => setSelectedTxnId(null)}
         title={ui.history.detailTitle}
       >
-        {detailQuery.isLoading || !detail ? (
+        {detailQuery.isLoading ? (
           <p className="text-sm text-muted">{shared.common.loading}</p>
+        ) : detailQuery.isError || !detail ? (
+          <p role="alert" className="text-sm text-rose-500">
+            {extractApiError(detailQuery.error, language).message}
+          </p>
         ) : (
           <div className="space-y-4">
             <div className="flex items-center justify-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
@@ -415,6 +422,28 @@ export function TransactionsPage() {
                   <dt className="text-muted">{ui.history.destMasked}</dt>
                   <dd className="font-mono-code text-fg">
                     {detail.destination_account_number_masked}
+                  </dd>
+                </div>
+              )}
+              {detail.destination_amount && detail.destination_currency_code && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">{ui.transact.fxRecipientReceives}</dt>
+                  <dd className="font-semibold text-credit tabular-nums">
+                    {maskValue(
+                      formatMoney(detail.destination_amount, detail.destination_currency_code, {
+                        showSymbol: true,
+                        showCode: true,
+                      }),
+                    )}
+                  </dd>
+                </div>
+              )}
+              {detail.exchange_rate_applied && detail.destination_currency_code && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">{ui.transact.fxRateLabel}</dt>
+                  <dd className="font-mono-code text-fg">
+                    1 {detail.currency_code} = {detail.exchange_rate_applied}{" "}
+                    {detail.destination_currency_code}
                   </dd>
                 </div>
               )}

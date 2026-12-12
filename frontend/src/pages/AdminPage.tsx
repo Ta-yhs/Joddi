@@ -1,9 +1,11 @@
-import { useMemo, useState, type FormEvent } from "react";
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlertCircle,
+  ArrowLeftRight,
   CheckCircle2,
+  Coins,
   FileSearch,
   Lock,
   Play,
@@ -11,7 +13,7 @@ import {
   ShieldAlert,
   Unlock,
 } from "lucide-react";
-import { formatMoney, formatTimestamp } from "@joddi/shared";
+import { formatMoney, formatTimestamp, type CurrencyCode } from "@joddi/shared";
 import type { components } from "@joddi/shared/api";
 import { apiClient, createIdempotencyKey, extractApiError } from "@/api/client";
 import { Badge } from "@/components/ui/Badge";
@@ -23,10 +25,21 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useI18n } from "@/contexts/I18nContext";
 import { txnStatusVariant, type TransactionStatus } from "@/lib/format";
 
-type AdminTab = "TXNS" | "ACCOUNTS" | "RECON" | "AUDIT";
+type AdminTab = "TXNS" | "ACCOUNTS" | "RECON" | "AUDIT" | "FX" | "HFI";
 type AuditResult = components["schemas"]["AuditResult"];
 type TxnItem = components["schemas"]["TransactionResponse"];
 type ReconRun = components["schemas"]["ReconciliationRunResponse"];
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
 
 function readCheckPassed(summary: Record<string, unknown>, key: string): boolean {
   const section = summary[key];
@@ -59,6 +72,7 @@ export function AdminPage() {
   const [reverseTarget, setReverseTarget] = useState<TxnItem | null>(null);
   const [reverseReason, setReverseReason] = useState("");
   const [reverseKey, setReverseKey] = useState<string | null>(null);
+  const [reverseModalError, setReverseModalError] = useState<string | null>(null);
   const [txnFeedback, setTxnFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(
     null,
   );
@@ -83,17 +97,185 @@ export function AdminPage() {
   const [auditResult, setAuditResult] = useState("");
   const [auditReqId, setAuditReqId] = useState("");
 
+  const debouncedTxnId = useDebouncedValue(txnIdFilter.trim(), 300);
+  const debouncedTxnAcc = useDebouncedValue(txnAccFilter.trim(), 300);
+  const debouncedAuditAction = useDebouncedValue(auditAction.trim(), 300);
+  const debouncedAuditReqId = useDebouncedValue(auditReqId.trim(), 300);
+
+  const validTxnIdFilter = !debouncedTxnId || UUID_RE.test(debouncedTxnId);
+  const validTxnAccFilter = !debouncedTxnAcc || UUID_RE.test(debouncedTxnAcc);
+  const validAuditReqFilter = !debouncedAuditReqId || UUID_RE.test(debouncedAuditReqId);
+
+  // Tab 6: Holds, Fees & Interest
+  const [hfiAccountId, setHfiAccountId] = useState("");
+  const [hfiHoldAmount, setHfiHoldAmount] = useState("");
+  const [hfiHoldReason, setHfiHoldReason] = useState("");
+  const [hfiFeeAmount, setHfiFeeAmount] = useState("");
+  const [hfiFeeDesc, setHfiFeeDesc] = useState("");
+  const [hfiPeriodStart, setHfiPeriodStart] = useState(() => {
+    const now = new Date();
+    return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+  });
+  const [hfiPeriodEnd, setHfiPeriodEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [hfiFeedback, setHfiFeedback] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const adminAccountsQuery = useQuery({
+    queryKey: ["admin-accounts"],
+    enabled: user?.role === "ADMIN" && tab === "HFI",
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/api/v1/admin/accounts", {
+        params: { query: { limit: 100 } },
+      });
+      if (error || !data) throw error ?? new Error("Failed to load accounts");
+      return data;
+    },
+  });
+
+  const activeHfiAccountId = hfiAccountId || adminAccountsQuery.data?.accounts[0]?.id || "";
+
+  const adminHoldsQuery = useQuery({
+    queryKey: ["admin-account-holds", activeHfiAccountId],
+    enabled: user?.role === "ADMIN" && tab === "HFI" && Boolean(activeHfiAccountId),
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/api/v1/admin/accounts/{account_id}/holds", {
+        params: { path: { account_id: activeHfiAccountId } },
+      });
+      if (error || !data) throw error ?? new Error("Failed to load holds");
+      return data;
+    },
+  });
+
+  const placeHoldMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await apiClient.POST("/api/v1/admin/accounts/{account_id}/holds", {
+        params: { path: { account_id: activeHfiAccountId } },
+        body: { amount: hfiHoldAmount.trim(), reason: hfiHoldReason.trim() },
+      });
+      if (error || !data) throw error ?? new Error("Failed to place hold");
+      return data;
+    },
+    onSuccess: () => {
+      setHfiHoldAmount("");
+      setHfiHoldReason("");
+      setHfiFeedback({ kind: "success", text: ui.admin.hfiActionDone });
+      void queryClient.invalidateQueries({ queryKey: ["admin-accounts"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin-account-holds"] });
+    },
+    onError: (err) => setHfiFeedback({ kind: "error", text: extractApiError(err, language).message }),
+  });
+
+  const holdActionMutation = useMutation({
+    mutationFn: async (vars: { holdId: string; mode: "release" | "capture" }) => {
+      const endpoint =
+        vars.mode === "release"
+          ? "/api/v1/admin/holds/{hold_id}/release"
+          : "/api/v1/admin/holds/{hold_id}/capture";
+      const { data, error } = await apiClient.POST(endpoint, {
+        params: { path: { hold_id: vars.holdId } },
+        body: { reason: `Admin ${vars.mode} operation` },
+      });
+      if (error || !data) throw error ?? new Error("Failed hold action");
+      return data;
+    },
+    onSuccess: () => {
+      setHfiFeedback({ kind: "success", text: ui.admin.hfiActionDone });
+      void queryClient.invalidateQueries({ queryKey: ["admin-accounts"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin-account-holds"] });
+    },
+    onError: (err) => setHfiFeedback({ kind: "error", text: extractApiError(err, language).message }),
+  });
+
+  const chargeFeeMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await apiClient.POST("/api/v1/admin/accounts/{account_id}/fees", {
+        params: { path: { account_id: activeHfiAccountId } },
+        body: { amount: hfiFeeAmount.trim(), description: hfiFeeDesc.trim() },
+      });
+      if (error || !data) throw error ?? new Error("Failed to charge fee");
+      return data;
+    },
+    onSuccess: () => {
+      setHfiFeeAmount("");
+      setHfiFeeDesc("");
+      setHfiFeedback({ kind: "success", text: ui.admin.hfiActionDone });
+      void queryClient.invalidateQueries({ queryKey: ["admin-accounts"] });
+    },
+    onError: (err) => setHfiFeedback({ kind: "error", text: extractApiError(err, language).message }),
+  });
+
+  const runInterestMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await apiClient.POST("/api/v1/admin/interest/run", {
+        body: { period_start: hfiPeriodStart, period_end: hfiPeriodEnd },
+      });
+      if (error || !data) throw error ?? new Error("Failed to run interest accrual");
+      return data;
+    },
+    onSuccess: (res) => {
+      setHfiFeedback({
+        kind: "success",
+        text: `${ui.admin.hfiActionDone} (${res.processed_accounts})`,
+      });
+      void queryClient.invalidateQueries({ queryKey: ["admin-accounts"] });
+    },
+    onError: (err) => setHfiFeedback({ kind: "error", text: extractApiError(err, language).message }),
+  });
+
+  // Tab 5: FX Rates
+  const [fxBase, setFxBase] = useState<CurrencyCode>("USD");
+  const [fxQuote, setFxQuote] = useState<CurrencyCode>("LAK");
+  const [fxRateInput, setFxRateInput] = useState("21500.00");
+  const [fxSpreadBps, setFxSpreadBps] = useState("0");
+  const [fxFeedback, setFxFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(
+    null,
+  );
+
+  const fxRatesQuery = useQuery({
+    queryKey: ["fx-rates"],
+    enabled: user?.role === "ADMIN" && tab === "FX",
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/api/v1/fx/rates");
+      if (error || !data) throw error ?? new Error("Failed to load FX rates");
+      return data;
+    },
+  });
+
+  const updateFxMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await apiClient.PUT("/api/v1/admin/exchange-rates", {
+        body: {
+          base_currency: fxBase,
+          quote_currency: fxQuote,
+          rate: fxRateInput.trim(),
+          spread_bps: Number.parseInt(fxSpreadBps, 10) || 0,
+        },
+      });
+      if (error || !data) throw error ?? new Error("Failed to update rate");
+      return data;
+    },
+    onSuccess: () => {
+      setFxFeedback({ kind: "success", text: ui.admin.fxUpdated });
+      void queryClient.invalidateQueries({ queryKey: ["fx-rates"] });
+    },
+    onError: (err) => {
+      setFxFeedback({ kind: "error", text: extractApiError(err, language).message });
+    },
+  });
+
   // Queries
   const adminTxnsQuery = useInfiniteQuery({
-    queryKey: ["admin-txns", txnIdFilter, txnAccFilter, txnStatusFilter],
-    enabled: tab === "TXNS",
+    queryKey: ["admin-txns", debouncedTxnId, debouncedTxnAcc, txnStatusFilter],
+    enabled: tab === "TXNS" && validTxnIdFilter && validTxnAccFilter,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam }) => {
       const { data, error } = await apiClient.GET("/api/v1/admin/transactions", {
         params: {
           query: {
-            transaction_id: txnIdFilter.trim() || undefined,
-            account_id: txnAccFilter.trim() || undefined,
+            transaction_id: debouncedTxnId || undefined,
+            account_id: debouncedTxnAcc || undefined,
             status: (txnStatusFilter || undefined) as TransactionStatus | undefined,
             cursor: pageParam,
             limit: 15,
@@ -123,16 +305,16 @@ export function AdminPage() {
   });
 
   const auditLogsQuery = useInfiniteQuery({
-    queryKey: ["admin-audit-logs", auditAction, auditResult, auditReqId],
-    enabled: tab === "AUDIT",
+    queryKey: ["admin-audit-logs", debouncedAuditAction, auditResult, debouncedAuditReqId],
+    enabled: tab === "AUDIT" && validAuditReqFilter,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam }) => {
       const { data, error } = await apiClient.GET("/api/v1/admin/audit-logs", {
         params: {
           query: {
-            action: auditAction.trim() || undefined,
+            action: debouncedAuditAction || undefined,
             result: (auditResult || undefined) as AuditResult | undefined,
-            request_id: auditReqId.trim() || undefined,
+            request_id: debouncedAuditReqId || undefined,
             cursor: pageParam,
             limit: 20,
           },
@@ -165,11 +347,16 @@ export function AdminPage() {
       setReverseTarget(null);
       setReverseReason("");
       setReverseKey(null);
+      setReverseModalError(null);
       setTxnFeedback({ kind: "success", text: ui.admin.reversalSuccess });
       queryClient.invalidateQueries({ queryKey: ["admin-txns"] });
     },
     onError: (err) => {
-      setTxnFeedback({ kind: "error", text: extractApiError(err, language).message });
+      const parsed = extractApiError(err, language);
+      if (parsed.code === "IDEMPOTENCY_PAYLOAD_MISMATCH") {
+        setReverseKey(createIdempotencyKey());
+      }
+      setReverseModalError(parsed.message);
     },
   });
 
@@ -236,12 +423,14 @@ export function AdminPage() {
     setReverseTarget(txn);
     setReverseReason("");
     setReverseKey(createIdempotencyKey());
+    setReverseModalError(null);
     setTxnFeedback(null);
   }
 
   function handleReverseSubmit(e: FormEvent) {
     e.preventDefault();
     if (!reverseTarget || !reverseKey || reverseReason.trim().length < 5) return;
+    setReverseModalError(null);
     reverseMutation.mutate({
       txnId: reverseTarget.id,
       reason: reverseReason.trim(),
@@ -259,13 +448,15 @@ export function AdminPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-line bg-surface p-1.5 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-line bg-surface p-1.5 sm:grid-cols-6">
         {(
           [
             { id: "TXNS", label: ui.admin.tabTransactions, icon: RotateCcw },
             { id: "ACCOUNTS", label: ui.admin.tabAccounts, icon: Lock },
+            { id: "HFI", label: ui.admin.tabHoldsFees, icon: Coins },
             { id: "RECON", label: ui.admin.tabReconciliation, icon: Activity },
             { id: "AUDIT", label: ui.admin.tabAudit, icon: FileSearch },
+            { id: "FX", label: ui.admin.tabFx, icon: ArrowLeftRight },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -619,7 +810,7 @@ export function AdminPage() {
                     <div className="mt-1 font-mono-code text-[11px] text-muted">{run.id}</div>
                   </div>
                   <div className="text-muted">
-                    {formatTimestamp(run.completed_at, {
+                    {formatTimestamp(run.completed_at ?? run.started_at, {
                       locale: language,
                       timezone: user?.timezone,
                       includeSeconds: true,
@@ -740,6 +931,7 @@ export function AdminPage() {
         onClose={() => {
           setReverseTarget(null);
           setReverseKey(null);
+          setReverseModalError(null);
         }}
         title={ui.admin.reverseModalTitle}
       >
@@ -754,6 +946,16 @@ export function AdminPage() {
               <div className="mt-1 font-mono-code text-[11px] text-muted">{reverseTarget.id}</div>
             </div>
 
+            {reverseModalError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{reverseModalError}</span>
+              </div>
+            )}
+
             <div>
               <FieldLabel htmlFor="rev-reason">{ui.admin.reasonLabel}</FieldLabel>
               <Input
@@ -762,7 +964,10 @@ export function AdminPage() {
                 required
                 minLength={5}
                 value={reverseReason}
-                onChange={(e) => setReverseReason(e.target.value)}
+                onChange={(e) => {
+                  setReverseReason(e.target.value);
+                  setReverseKey(createIdempotencyKey());
+                }}
                 placeholder={ui.admin.reasonPlaceholder}
               />
             </div>
@@ -774,6 +979,7 @@ export function AdminPage() {
                 onClick={() => {
                   setReverseTarget(null);
                   setReverseKey(null);
+                  setReverseModalError(null);
                 }}
               >
                 {shared.common.cancel}
@@ -790,6 +996,328 @@ export function AdminPage() {
           </form>
         )}
       </Modal>
+
+      {/* TAB 6: HOLDS, FEES & INTEREST */}
+      {tab === "HFI" && (
+        <div className="space-y-4">
+          {hfiFeedback && (
+            <div
+              role={hfiFeedback.kind === "error" ? "alert" : "status"}
+              className={`rounded-xl border p-3 text-xs ${
+                hfiFeedback.kind === "error"
+                  ? "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              }`}
+            >
+              {hfiFeedback.text}
+            </div>
+          )}
+
+          <Card>
+            <CardContent className="p-4">
+              <FieldLabel htmlFor="hfi-account">{ui.admin.hfiSelectAccount}</FieldLabel>
+              <Select
+                id="hfi-account"
+                value={activeHfiAccountId}
+                onChange={(e) => setHfiAccountId(e.target.value)}
+              >
+                {(adminAccountsQuery.data?.accounts ?? []).map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.account_number} ({acc.currency_code}) — Avail {acc.available_balance} /
+                    Ledger {acc.ledger_balance}
+                  </option>
+                ))}
+              </Select>
+            </CardContent>
+          </Card>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>{ui.admin.hfiHoldTitle}</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setHfiFeedback(null);
+                    placeHoldMutation.mutate();
+                  }}
+                  className="space-y-3"
+                >
+                  <div>
+                    <FieldLabel htmlFor="hfi-hold-amt">{ui.admin.hfiAmount}</FieldLabel>
+                    <Input
+                      id="hfi-hold-amt"
+                      value={hfiHoldAmount}
+                      onChange={(e) => setHfiHoldAmount(e.target.value)}
+                      placeholder="100.00"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel htmlFor="hfi-hold-reason">{ui.admin.hfiReason}</FieldLabel>
+                    <Input
+                      id="hfi-hold-reason"
+                      value={hfiHoldReason}
+                      onChange={(e) => setHfiHoldReason(e.target.value)}
+                      placeholder="Merchant pre-auth"
+                      minLength={3}
+                      required
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    disabled={!activeHfiAccountId || placeHoldMutation.isPending}
+                  >
+                    {ui.admin.hfiPlaceHoldBtn}
+                  </Button>
+                </form>
+
+                <div className="space-y-2 border-t border-line pt-3">
+                  {(adminHoldsQuery.data?.items ?? []).map((h) => (
+                    <div
+                      key={h.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-elevated/40 p-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-fg">
+                          {formatMoney(h.amount, h.currency_code, { showCode: true })} · {h.status}
+                        </div>
+                        <div className="truncate text-[11px] text-muted">{h.reason}</div>
+                      </div>
+                      {h.status === "ACTIVE" && (
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={holdActionMutation.isPending}
+                            onClick={() =>
+                              holdActionMutation.mutate({ holdId: h.id, mode: "release" })
+                            }
+                          >
+                            {ui.admin.hfiReleaseBtn}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            disabled={holdActionMutation.isPending}
+                            onClick={() =>
+                              holdActionMutation.mutate({ holdId: h.id, mode: "capture" })
+                            }
+                          >
+                            {ui.admin.hfiCaptureBtn}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <div className="space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle>{ui.admin.hfiFeeTitle}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setHfiFeedback(null);
+                      chargeFeeMutation.mutate();
+                    }}
+                    className="space-y-3"
+                  >
+                    <div>
+                      <FieldLabel htmlFor="hfi-fee-amt">{ui.admin.hfiAmount}</FieldLabel>
+                      <Input
+                        id="hfi-fee-amt"
+                        value={hfiFeeAmount}
+                        onChange={(e) => setHfiFeeAmount(e.target.value)}
+                        placeholder="15.00"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <FieldLabel htmlFor="hfi-fee-desc">{ui.admin.hfiReason}</FieldLabel>
+                      <Input
+                        id="hfi-fee-desc"
+                        value={hfiFeeDesc}
+                        onChange={(e) => setHfiFeeDesc(e.target.value)}
+                        placeholder="Monthly service fee"
+                        minLength={3}
+                        required
+                      />
+                    </div>
+                    <Button
+                      type="submit"
+                      disabled={!activeHfiAccountId || chargeFeeMutation.isPending}
+                    >
+                      {ui.admin.hfiChargeFeeBtn}
+                    </Button>
+                  </form>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>{ui.admin.hfiInterestTitle}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setHfiFeedback(null);
+                      runInterestMutation.mutate();
+                    }}
+                    className="space-y-3"
+                  >
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <FieldLabel htmlFor="int-start">{ui.admin.hfiPeriodStart}</FieldLabel>
+                        <Input
+                          id="int-start"
+                          type="date"
+                          value={hfiPeriodStart}
+                          onChange={(e) => setHfiPeriodStart(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <FieldLabel htmlFor="int-end">{ui.admin.hfiPeriodEnd}</FieldLabel>
+                        <Input
+                          id="int-end"
+                          type="date"
+                          value={hfiPeriodEnd}
+                          onChange={(e) => setHfiPeriodEnd(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+                    <Button type="submit" disabled={runInterestMutation.isPending}>
+                      {ui.admin.hfiRunInterestBtn}
+                    </Button>
+                  </form>
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: FX RATES */}
+      {tab === "FX" && (
+        <div className="space-y-4">
+          {fxFeedback && (
+            <div
+              role={fxFeedback.kind === "error" ? "alert" : "status"}
+              className={`rounded-xl border p-3 text-xs ${
+                fxFeedback.kind === "error"
+                  ? "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              }`}
+            >
+              {fxFeedback.text}
+            </div>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>{ui.admin.fxUpdateTitle}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setFxFeedback(null);
+                  updateFxMutation.mutate();
+                }}
+                className="grid grid-cols-1 gap-3 sm:grid-cols-5 sm:items-end"
+              >
+                <div>
+                  <FieldLabel htmlFor="fx-base">{ui.admin.fxBase}</FieldLabel>
+                  <Select
+                    id="fx-base"
+                    value={fxBase}
+                    onChange={(e) => setFxBase(e.target.value as CurrencyCode)}
+                  >
+                    <option value="USD">USD</option>
+                    <option value="THB">THB</option>
+                    <option value="LAK">LAK</option>
+                  </Select>
+                </div>
+                <div>
+                  <FieldLabel htmlFor="fx-quote">{ui.admin.fxQuote}</FieldLabel>
+                  <Select
+                    id="fx-quote"
+                    value={fxQuote}
+                    onChange={(e) => setFxQuote(e.target.value as CurrencyCode)}
+                  >
+                    <option value="LAK">LAK</option>
+                    <option value="THB">THB</option>
+                    <option value="USD">USD</option>
+                  </Select>
+                </div>
+                <div>
+                  <FieldLabel htmlFor="fx-rate">{ui.admin.fxRate}</FieldLabel>
+                  <Input
+                    id="fx-rate"
+                    value={fxRateInput}
+                    onChange={(e) => setFxRateInput(e.target.value)}
+                    required
+                  />
+                </div>
+                <div>
+                  <FieldLabel htmlFor="fx-spread">{ui.admin.fxSpreadBps}</FieldLabel>
+                  <Input
+                    id="fx-spread"
+                    type="number"
+                    min={0}
+                    max={2000}
+                    value={fxSpreadBps}
+                    onChange={(e) => setFxSpreadBps(e.target.value)}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  disabled={updateFxMutation.isPending || fxBase === fxQuote}
+                >
+                  {ui.admin.fxSaveBtn}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>{ui.admin.fxTitle}</CardTitle>
+            </CardHeader>
+            <CardContent className="divide-y divide-line pt-0">
+              {(fxRatesQuery.data?.rates ?? []).map((r) => (
+                <div
+                  key={r.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs"
+                >
+                  <div className="font-bold text-fg">
+                    {r.base_currency} → {r.quote_currency}
+                  </div>
+                  <div className="font-mono-code text-fg">
+                    {r.rate} ({r.spread_bps} bps)
+                  </div>
+                  <div className="text-muted">
+                    {formatTimestamp(r.effective_at, {
+                      locale: language,
+                      timezone: user?.timezone,
+                    })}
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

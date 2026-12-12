@@ -1,10 +1,23 @@
-import createClient, { type Middleware } from "openapi-fetch";
-import { getErrorMessage, isApiErrorEnvelope, type LanguageCode } from "@joddi/shared";
+import createClient from "openapi-fetch";
+import { extractApiError, isApiErrorEnvelope } from "@joddi/shared";
 import type { components, paths } from "@joddi/shared/api";
 
+export { extractApiError };
+
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const NO_REFRESH_PATHS = [
+  "/api/v1/auth/login",
+  "/api/v1/auth/register",
+  "/api/v1/auth/refresh",
+  "/api/v1/auth/logout",
+];
+
+function shouldSkipRefresh(url: string): boolean {
+  return NO_REFRESH_PATHS.some((path) => url.includes(path));
+}
 
 export function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
   const prefix = `${encodeURIComponent(name)}=`;
   const parts = document.cookie.split(";");
   for (const part of parts) {
@@ -16,46 +29,114 @@ export function readCookie(name: string): string | null {
   return null;
 }
 
-const securityMiddleware: Middleware = {
-  onRequest({ request }) {
-    if (MUTATING_METHODS.has(request.method.toUpperCase())) {
-      const csrfToken = readCookie("joddi_csrf");
-      if (csrfToken && !request.headers.has("X-CSRF-Token")) {
-        request.headers.set("X-CSRF-Token", csrfToken);
-      }
+export class WebSessionRefreshManager {
+  private inFlight: Promise<boolean> | null = null;
+  private onSessionExpired?: () => void;
+
+  constructor(private readonly fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args)) {}
+
+  setOnSessionExpired(listener?: () => void): void {
+    this.onSessionExpired = listener;
+  }
+
+  async refreshOnce(): Promise<boolean> {
+    if (!readCookie("joddi_csrf")) {
+      return false;
     }
-    return request;
-  },
-};
+    if (this.inFlight) {
+      return this.inFlight;
+    }
+    this.inFlight = this.performRefresh().finally(() => {
+      this.inFlight = null;
+    });
+    return this.inFlight;
+  }
+
+  private async performRefresh(): Promise<boolean> {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    const csrf = readCookie("joddi_csrf");
+    if (csrf) {
+      headers["X-CSRF-Token"] = csrf;
+    }
+    try {
+      const res = await this.fetchImpl("/api/v1/auth/refresh", {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: "{}",
+      });
+      if (res.ok) {
+        return true;
+      }
+      if (res.status === 401 || res.status === 403) {
+        this.onSessionExpired?.();
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+}
+
+export const webRefreshManager = new WebSessionRefreshManager();
+
+export function createWebAuthFetch(
+  manager: WebSessionRefreshManager = webRefreshManager,
+  fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
+): typeof fetch {
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const method = (
+      init?.method ?? (input instanceof Request ? input.method : "GET")
+    ).toUpperCase();
+
+    const buildInit = (): { headers: Headers; requestInit?: RequestInit } => {
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      if (MUTATING_METHODS.has(method)) {
+        const csrfToken = readCookie("joddi_csrf");
+        if (csrfToken && !headers.has("X-CSRF-Token")) {
+          headers.set("X-CSRF-Token", csrfToken);
+        }
+      }
+      return { headers };
+    };
+
+    const dispatch = (headers: Headers): Promise<Response> => {
+      if (input instanceof Request) {
+        return fetchImpl(new Request(input.clone(), { ...init, credentials: "include", headers }));
+      }
+      return fetchImpl(input, { ...init, credentials: "include", headers });
+    };
+
+    const first = await dispatch(buildInit().headers);
+    if (first.status !== 401 || shouldSkipRefresh(url)) {
+      return first;
+    }
+
+    const refreshed = await manager.refreshOnce();
+    if (!refreshed) {
+      return first;
+    }
+
+    return dispatch(buildInit().headers);
+  };
+}
+
+export const webAuthFetch = createWebAuthFetch();
 
 export const apiClient = createClient<paths>({
   baseUrl: "",
   credentials: "include",
+  fetch: webAuthFetch,
 });
-
-apiClient.use(securityMiddleware);
 
 export function createIdempotencyKey(): string {
   return crypto.randomUUID();
-}
-
-export function extractApiError(
-  error: unknown,
-  language: LanguageCode,
-  fallback?: string,
-): { code?: string; message: string; requestId?: string; details?: Record<string, unknown> | null } {
-  if (isApiErrorEnvelope(error)) {
-    return {
-      code: error.error.code,
-      message: getErrorMessage(error.error.code, language, error.error.message),
-      requestId: error.request_id,
-      details: error.error.details,
-    };
-  }
-  if (error instanceof Error) {
-    return { message: error.message || fallback || getErrorMessage(undefined, language) };
-  }
-  return { message: fallback || getErrorMessage(undefined, language) };
 }
 
 export type AiTurnResponse = components["schemas"]["AiTurnResponse"];
@@ -78,28 +159,23 @@ export class AiStreamHttpError extends Error {
 }
 
 /**
- * Send an AI chat message via fetch POST with Accept: text/event-stream and Double-Submit CSRF.
- * Parses SSE frames (event: status | token | done) incrementally from response.body.getReader().
+ * Send an AI chat message via fetch POST with Accept: text/event-stream, Double-Submit CSRF,
+ * single-flight 401 refresh retry, and guaranteed stream reader cleanup.
  */
 export async function streamAiMessage(
   conversationId: string,
   content: string,
   callbacks: StreamAiCallbacks,
   signal?: AbortSignal,
+  fetchImpl: typeof fetch = webAuthFetch,
 ): Promise<AiTurnResponse | null> {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    Accept: "text/event-stream",
-  };
-  const csrfToken = readCookie("joddi_csrf");
-  if (csrfToken) {
-    headers["X-CSRF-Token"] = csrfToken;
-  }
-
-  const response = await fetch(`/api/v1/ai/conversations/${conversationId}/messages`, {
+  const response = await fetchImpl(`/api/v1/ai/conversations/${conversationId}/messages`, {
     method: "POST",
     credentials: "include",
-    headers,
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    },
     body: JSON.stringify({ content }),
     signal,
   });
@@ -171,31 +247,36 @@ export async function streamAiMessage(
     }
   };
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
 
-    let sepIdx = buffer.indexOf("\n\n");
-    let crlfSepIdx = buffer.indexOf("\r\n\r\n");
-    while (sepIdx !== -1 || crlfSepIdx !== -1) {
-      if (crlfSepIdx !== -1 && (sepIdx === -1 || crlfSepIdx < sepIdx)) {
-        const block = buffer.slice(0, crlfSepIdx);
-        buffer = buffer.slice(crlfSepIdx + 4);
-        processBlock(block);
-      } else {
-        const block = buffer.slice(0, sepIdx);
-        buffer = buffer.slice(sepIdx + 2);
-        processBlock(block);
+      let sepIdx = buffer.indexOf("\n\n");
+      let crlfSepIdx = buffer.indexOf("\r\n\r\n");
+      while (sepIdx !== -1 || crlfSepIdx !== -1) {
+        if (crlfSepIdx !== -1 && (sepIdx === -1 || crlfSepIdx < sepIdx)) {
+          const block = buffer.slice(0, crlfSepIdx);
+          buffer = buffer.slice(crlfSepIdx + 4);
+          processBlock(block);
+        } else {
+          const block = buffer.slice(0, sepIdx);
+          buffer = buffer.slice(sepIdx + 2);
+          processBlock(block);
+        }
+        sepIdx = buffer.indexOf("\n\n");
+        crlfSepIdx = buffer.indexOf("\r\n\r\n");
       }
-      sepIdx = buffer.indexOf("\n\n");
-      crlfSepIdx = buffer.indexOf("\r\n\r\n");
     }
-  }
 
-  buffer += decoder.decode();
-  if (buffer.trim()) {
-    processBlock(buffer);
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      processBlock(buffer);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
 
   return doneTurn;

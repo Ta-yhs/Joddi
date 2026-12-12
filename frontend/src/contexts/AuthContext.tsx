@@ -10,7 +10,7 @@ import {
 import { Navigate, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import type { components } from "@joddi/shared/api";
-import { apiClient, readCookie } from "@/api/client";
+import { apiClient, webRefreshManager } from "@/api/client";
 import { useI18n } from "@/contexts/I18nContext";
 
 export type UserProfile = components["schemas"]["UserResponse"];
@@ -18,7 +18,6 @@ export type UserProfile = components["schemas"]["UserResponse"];
 interface AuthContextValue {
   user: UserProfile | null;
   isLoading: boolean;
-  refreshUser: () => Promise<UserProfile | null>;
   login: (email: string, password: string) => Promise<{ user?: UserProfile; error?: unknown }>;
   register: (payload: components["schemas"]["RegisterRequest"]) => Promise<{
     user?: UserProfile;
@@ -46,34 +45,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [setLanguage],
   );
 
+  useEffect(() => {
+    webRefreshManager.setOnSessionExpired(() => {
+      queryClient.clear();
+      setUserState(null);
+    });
+    return () => webRefreshManager.setOnSessionExpired(undefined);
+  }, [queryClient]);
+
   const fetchMeWithSingleRefresh = useCallback(async (): Promise<UserProfile | null> => {
-    const first = await apiClient.GET("/api/v1/users/me");
-    if (first.data) {
-      return first.data;
-    }
-
-    if (first.response.status === 401 && readCookie("joddi_csrf")) {
-      const refreshed = await apiClient.POST("/api/v1/auth/refresh", {});
-      if (refreshed.response.ok) {
-        const retry = await apiClient.GET("/api/v1/users/me");
-        if (retry.data) {
-          return retry.data;
-        }
-      }
-    }
-    return null;
+    // webAuthFetch transparently handles a single-flight 401 refresh + retry once.
+    const res = await apiClient.GET("/api/v1/users/me");
+    return res.data ?? null;
   }, []);
-
-  const refreshUser = useCallback(async (): Promise<UserProfile | null> => {
-    try {
-      const loaded = await fetchMeWithSingleRefresh();
-      applyUser(loaded);
-      return loaded;
-    } catch {
-      applyUser(null);
-      return null;
-    }
-  }, [applyUser, fetchMeWithSingleRefresh]);
 
   useEffect(() => {
     let active = true;
@@ -140,8 +124,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, isLoading, refreshUser, login, register, logout, setUser }),
-    [user, isLoading, refreshUser, login, register, logout, setUser],
+    () => ({ user, isLoading, login, register, logout, setUser }),
+    [user, isLoading, login, register, logout, setUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -172,6 +156,26 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
   if (isLoading) return <SessionSpinner />;
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
+  return <>{children}</>;
+}
+
+export function CustomerRoute({
+  children,
+  allowAdmin = false,
+}: {
+  children: ReactNode;
+  allowAdmin?: boolean;
+}) {
+  const { user, isLoading } = useAuth();
+  const location = useLocation();
+
+  if (isLoading) return <SessionSpinner />;
+  if (!user) {
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
+  if (!allowAdmin && user.role === "ADMIN") {
+    return <Navigate to="/admin" replace />;
   }
   return <>{children}</>;
 }

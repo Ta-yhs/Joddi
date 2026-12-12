@@ -43,6 +43,13 @@ export function AssistantPage() {
     Record<string, "VERIFIED" | "FALLBACK" | "NOT_APPLICABLE">
   >({});
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.abort();
+    };
+  }, []);
 
   const listQuery = useQuery({
     queryKey: ["ai-conversations"],
@@ -99,6 +106,11 @@ export function AssistantPage() {
       return convId;
     },
     onSuccess: (deletedId) => {
+      queryClient.setQueryData(
+        ["ai-conversations"],
+        (prev: { items?: Array<{ id: string }> } | undefined) =>
+          prev ? { ...prev, items: (prev.items ?? []).filter((c) => c.id !== deletedId) } : prev,
+      );
       if (activeConvId === deletedId) {
         const remaining = conversations.filter((c) => c.id !== deletedId);
         setActiveConvId(remaining[0]?.id ?? null);
@@ -134,27 +146,38 @@ export function AssistantPage() {
         convId = created.id;
       }
 
-      await streamAiMessage(convId, trimmed, {
-        onStatus: (_phase, tools) => {
-          setActiveTools(tools);
+      const abortController = new AbortController();
+      streamAbortRef.current = abortController;
+
+      await streamAiMessage(
+        convId,
+        trimmed,
+        {
+          onStatus: (_phase, tools) => {
+            setActiveTools(tools);
+          },
+          onToken: (delta) => {
+            setStreamingReply((prev) => prev + delta);
+          },
+          onDone: (turn) => {
+            const v = turn.assistant_message.validation_status;
+            if (v) {
+              setValidationByMsgId((prev) => ({
+                ...prev,
+                [turn.assistant_message.id]: v,
+              }));
+            }
+          },
         },
-        onToken: (delta) => {
-          setStreamingReply((prev) => prev + delta);
-        },
-        onDone: (turn) => {
-          const v = turn.assistant_message.validation_status;
-          if (v) {
-            setValidationByMsgId((prev) => ({
-              ...prev,
-              [turn.assistant_message.id]: v,
-            }));
-          }
-        },
-      });
+        abortController.signal,
+      );
 
       await queryClient.invalidateQueries({ queryKey: ["ai-conversation", convId] });
       await queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
       if (err instanceof AiStreamHttpError) {
         if (err.status === 503) {
           setErrorBanner(ui.ai.errorUnavailable);
@@ -167,6 +190,7 @@ export function AssistantPage() {
         setErrorBanner(extractApiError(err, language).message);
       }
     } finally {
+      streamAbortRef.current = null;
       setStreaming(false);
       setActiveTools([]);
       setPendingUserText(null);
@@ -194,7 +218,7 @@ export function AssistantPage() {
             variant="ai"
             size="sm"
             data-testid="ai-new-chat-btn"
-            disabled={createConvMutation.isPending}
+            disabled={streaming || createConvMutation.isPending}
             onClick={() => createConvMutation.mutate(undefined)}
           >
             <Plus className="h-3.5 w-3.5" />
@@ -219,11 +243,12 @@ export function AssistantPage() {
                 >
                   <button
                     type="button"
+                    disabled={streaming}
                     onClick={() => {
                       setActiveConvId(conv.id);
                       setErrorBanner(null);
                     }}
-                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     <MessageSquare className="h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">{conv.title}</span>
@@ -231,8 +256,9 @@ export function AssistantPage() {
                   <button
                     type="button"
                     aria-label={ui.ai.deleteChat}
+                    disabled={streaming || deleteConvMutation.isPending}
                     onClick={() => deleteConvMutation.mutate(conv.id)}
-                    className="shrink-0 cursor-pointer rounded-md p-1 text-muted opacity-70 hover:bg-rose-500/15 hover:text-debit hover:opacity-100"
+                    className="shrink-0 cursor-pointer rounded-md p-1 text-muted opacity-70 hover:bg-rose-500/15 hover:text-debit hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-30"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>

@@ -2,7 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 interface PrivacyContextValue {
   hidden: boolean;
-  setHidden: (next: boolean) => void;
   toggleHidden: () => void;
   maskValue: (formatted: string) => string;
 }
@@ -30,13 +29,12 @@ export function PrivacyProvider({ children }: { children: ReactNode }) {
     }
   }, [hidden]);
 
-  const setHidden = useCallback((next: boolean) => setHiddenState(next), []);
   const toggleHidden = useCallback(() => setHiddenState((prev) => !prev), []);
   const maskValue = useCallback((formatted: string) => (hidden ? "••••••" : formatted), [hidden]);
 
   const value = useMemo(
-    () => ({ hidden, setHidden, toggleHidden, maskValue }),
-    [hidden, setHidden, toggleHidden, maskValue],
+    () => ({ hidden, toggleHidden, maskValue }),
+    [hidden, toggleHidden, maskValue],
   );
   return <PrivacyContext.Provider value={value}>{children}</PrivacyContext.Provider>;
 }

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { SimulatedBanner } from "@/components/SimulatedBanner";
 import { AppShell } from "@/components/layout/AppShell";
-import { AdminRoute, AuthProvider, ProtectedRoute } from "@/contexts/AuthContext";
+import { AdminRoute, AuthProvider, CustomerRoute } from "@/contexts/AuthContext";
 import { I18nProvider } from "@/contexts/I18nContext";
 import { PrivacyProvider } from "@/contexts/PrivacyContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
@@ -10,11 +10,14 @@ import { AccountsPage } from "@/pages/AccountsPage";
 import { AdminPage } from "@/pages/AdminPage";
 import { AssistantPage } from "@/pages/AssistantPage";
 import { DashboardPage } from "@/pages/DashboardPage";
+import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { RegisterPage } from "@/pages/RegisterPage";
+import { ResetPasswordPage } from "@/pages/ResetPasswordPage";
 import { TransactPage } from "@/pages/TransactPage";
 import { TransactionsPage } from "@/pages/TransactionsPage";
+import { VerifyEmailPage } from "@/pages/VerifyEmailPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -37,65 +40,68 @@ export function App() {
                 <Routes>
                   <Route path="/login" element={<LoginPage />} />
                   <Route path="/register" element={<RegisterPage />} />
+                  <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                  <Route path="/reset-password" element={<ResetPasswordPage />} />
+                  <Route path="/verify-email" element={<VerifyEmailPage />} />
 
                   <Route
                     path="/"
                     element={
-                      <ProtectedRoute>
+                      <CustomerRoute allowAdmin>
                         <AppShell>
                           <DashboardPage />
                         </AppShell>
-                      </ProtectedRoute>
+                      </CustomerRoute>
                     }
                   />
                   <Route
                     path="/accounts"
                     element={
-                      <ProtectedRoute>
+                      <CustomerRoute>
                         <AppShell>
                           <AccountsPage />
                         </AppShell>
-                      </ProtectedRoute>
+                      </CustomerRoute>
                     }
                   />
                   <Route
                     path="/transfer"
                     element={
-                      <ProtectedRoute>
+                      <CustomerRoute>
                         <AppShell>
                           <TransactPage />
                         </AppShell>
-                      </ProtectedRoute>
+                      </CustomerRoute>
                     }
                   />
                   <Route
                     path="/transactions"
                     element={
-                      <ProtectedRoute>
+                      <CustomerRoute>
                         <AppShell>
                           <TransactionsPage />
                         </AppShell>
-                      </ProtectedRoute>
+                      </CustomerRoute>
                     }
                   />
                   <Route
                     path="/assistant"
                     element={
-                      <ProtectedRoute>
+                      <CustomerRoute>
                         <AppShell>
                           <AssistantPage />
                         </AppShell>
-                      </ProtectedRoute>
+                      </CustomerRoute>
                     }
                   />
                   <Route
                     path="/profile"
                     element={
-                      <ProtectedRoute>
+                      <CustomerRoute allowAdmin>
                         <AppShell>
                           <ProfilePage />
                         </AppShell>
-                      </ProtectedRoute>
+                      </CustomerRoute>
                     }
                   />
                   <Route

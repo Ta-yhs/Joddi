@@ -4,8 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Check, Copy, Plus, Trash2, Wallet } from "lucide-react";
 import {
   CURRENCY_META,
+  compareAmounts,
   formatMoney,
   formatTimestamp,
+  ratioOfAmounts,
   type CurrencyCode,
 } from "@joddi/shared";
 import { apiClient, extractApiError } from "@/api/client";
@@ -74,6 +76,18 @@ export function AccountsPage() {
     },
   });
 
+  const holdsQuery = useQuery({
+    queryKey: ["account-holds", selectedId],
+    enabled: Boolean(selectedId),
+    queryFn: async () => {
+      const { data, error } = await apiClient.GET("/api/v1/accounts/{account_id}/holds", {
+        params: { path: { account_id: selectedId! } },
+      });
+      if (error || !data) throw error ?? new Error("Failed to load holds");
+      return data;
+    },
+  });
+
   const openAccountMutation = useMutation({
     mutationFn: async (currency: CurrencyCode) => {
       const { data, error } = await apiClient.POST("/api/v1/accounts", {
@@ -132,13 +146,14 @@ export function AccountsPage() {
   const detail = detailQuery.data;
   const dailyPct = useMemo(() => {
     if (!detail) return 0;
-    const used = Number.parseFloat(detail.limits.daily_outgoing_used);
-    const max = Number.parseFloat(detail.limits.daily_outgoing_max);
-    if (!Number.isFinite(used) || !Number.isFinite(max) || max <= 0) return 0;
-    return Math.min(100, Math.round((used / max) * 100));
+    const ratio = ratioOfAmounts(detail.limits.daily_outgoing_used, detail.limits.daily_outgoing_max);
+    return Math.min(100, Math.round(ratio * 100));
   }, [detail]);
 
-  const isZeroBalance = detail ? Number.parseFloat(detail.ledger_balance) === 0 : false;
+  const isZeroBalance = detail
+    ? compareAmounts(detail.ledger_balance, "0") === 0 &&
+      compareAmounts(detail.held_balance, "0") === 0
+    : false;
 
   return (
     <div className="space-y-6">
@@ -261,6 +276,16 @@ export function AccountsPage() {
                         formatMoney(acc.ledger_balance, acc.currency_code, { showSymbol: true }),
                       )}
                     </div>
+                    {compareAmounts(acc.held_balance, "0") > 0 && (
+                      <div className="mt-1 text-[11px] font-medium text-white/80 tabular-nums">
+                        {ui.accounts.availableBalance}:{" "}
+                        {maskValue(
+                          formatMoney(acc.available_balance, acc.currency_code, {
+                            showSymbol: true,
+                          }),
+                        )}
+                      </div>
+                    )}
                   </div>
                 </button>
               );
@@ -303,6 +328,33 @@ export function AccountsPage() {
                             showCode: true,
                           }),
                         )}
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-white/20 bg-white/10 p-2.5 text-xs">
+                        <div>
+                          <div className="text-[11px] text-white/75">
+                            {ui.accounts.availableBalance}
+                          </div>
+                          <div className="font-bold text-white tabular-nums">
+                            {maskValue(
+                              formatMoney(detail.available_balance, detail.currency_code, {
+                                showSymbol: true,
+                              }),
+                            )}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-white/75">
+                            {ui.accounts.heldBalance}
+                          </div>
+                          <div className="font-bold text-white tabular-nums">
+                            {maskValue(
+                              formatMoney(detail.held_balance, detail.currency_code, {
+                                showSymbol: true,
+                              }),
+                            )}
+                          </div>
+                        </div>
                       </div>
 
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/20 pt-3.5">
@@ -370,6 +422,56 @@ export function AccountsPage() {
                         </div>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Temporary Holds */}
+                  <div className="space-y-2 border-t border-line pt-4">
+                    <div className="text-xs font-semibold text-fg">{ui.accounts.activeHoldsTitle}</div>
+                    {(holdsQuery.data?.items ?? []).length === 0 ? (
+                      <p className="text-xs text-muted">{ui.accounts.noHolds}</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {(holdsQuery.data?.items ?? []).map((h) => (
+                          <div
+                            key={h.id}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-line bg-elevated/40 p-2.5 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-semibold text-fg">{h.reason}</div>
+                              <div className="text-[11px] text-muted">
+                                {h.expires_at
+                                  ? `${ui.accounts.holdExpires}: ${formatTimestamp(h.expires_at, {
+                                      locale: language,
+                                      timezone: user?.timezone,
+                                    })}`
+                                  : formatTimestamp(h.created_at, {
+                                      locale: language,
+                                      timezone: user?.timezone,
+                                    })}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <span className="font-mono-code font-bold text-fg tabular-nums">
+                                {maskValue(
+                                  formatMoney(h.amount, h.currency_code, { showSymbol: true }),
+                                )}
+                              </span>
+                              <Badge
+                                variant={
+                                  h.status === "ACTIVE"
+                                    ? "warn"
+                                    : h.status === "CAPTURED"
+                                      ? "debit"
+                                      : "neutral"
+                                }
+                              >
+                                {h.status}
+                              </Badge>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Metadata + Close Account Action */}
