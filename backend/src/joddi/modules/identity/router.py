@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from joddi.core.config import get_settings
 from joddi.core.database import get_db_session
 from joddi.core.errors import AppError, ErrorBody, ErrorCode, ErrorEnvelope
-from joddi.core.rate_limit import rate_limit_dependency
+from joddi.core.rate_limit import enforce_rate_limit, rate_limit_dependency
 from joddi.modules.identity.dependencies import (
     ACCESS_TOKEN_COOKIE,
     CSRF_COOKIE,
@@ -240,7 +240,6 @@ async def refresh_session(
     "/logout",
     status_code=status.HTTP_204_NO_CONTENT,
     operation_id="logoutUser",
-    dependencies=[Depends(verify_csrf)],
 )
 async def logout_user(
     request: Request,
@@ -250,6 +249,8 @@ async def logout_user(
     session: AsyncSession = Depends(get_db_session),
 ) -> None:
     use_mobile_mode = is_mobile_client(request) or extract_bearer_token(request) is not None
+    if not use_mobile_mode:
+        await verify_csrf(request, session)
     raw_refresh = (
         (payload.refresh_token if payload is not None else None)
         if use_mobile_mode
@@ -349,9 +350,18 @@ async def setup_totp_mfa(
 async def verify_totp_mfa_setup(
     payload: MfaTotpVerifyRequest,
     request: Request,
+    response: Response,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> MfaTotpVerifyResponse:
+    await enforce_rate_limit(
+        request,
+        response,
+        scope="auth:mfa:verify-setup:user",
+        subject=str(current_user.id),
+        limit=5,
+        window_seconds=300,
+    )
     backup_codes = await MfaService.verify_totp_setup(
         session,
         user=current_user,
@@ -374,9 +384,18 @@ async def verify_totp_mfa_setup(
 async def disable_totp_mfa(
     payload: MfaTotpDisableRequest,
     request: Request,
+    response: Response,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> None:
+    await enforce_rate_limit(
+        request,
+        response,
+        scope="auth:mfa:disable:user",
+        subject=str(current_user.id),
+        limit=5,
+        window_seconds=300,
+    )
     await MfaService.disable_totp(
         session,
         user=current_user,
@@ -400,9 +419,18 @@ async def disable_totp_mfa(
 async def verify_mfa_step_up(
     payload: MfaStepUpRequest,
     request: Request,
+    response: Response,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> MfaStepUpResponse:
+    await enforce_rate_limit(
+        request,
+        response,
+        scope="auth:mfa:step-up:user",
+        subject=str(current_user.id),
+        limit=5,
+        window_seconds=300,
+    )
     token, expires_in = await MfaService.create_step_up_token(
         session,
         user=current_user,

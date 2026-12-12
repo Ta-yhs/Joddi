@@ -126,12 +126,14 @@ class AuthService:
         source_ip: str | None,
     ) -> AuthTokensResult:
         now = datetime.now(UTC)
-        stmt = select(User).where(User.email == str(data.email)).with_for_update()
+        # Read without FOR UPDATE first so Argon2id CPU work never holds a DB row lock
+        stmt = select(User).where(User.email == str(data.email))
         result = await session.execute(stmt)
-        user = result.scalar_one_or_none()
+        user_snapshot = result.scalar_one_or_none()
 
-        if user is None:
+        if user_snapshot is None:
             # Equalize timing against Argon2id verification on existing users
+            await session.rollback()
             await verify_password_async(data.password, _DUMMY_PASSWORD_HASH)
             await AuditService.log_event(
                 session,
@@ -151,6 +153,59 @@ class AuthService:
                 message="Invalid email or password.",
                 status_code=status.HTTP_401_UNAUTHORIZED,
             )
+
+        if user_snapshot.status == UserStatus.SUSPENDED.value:
+            await AuditService.log_event(
+                session,
+                actor_id=user_snapshot.id,
+                actor_role=user_snapshot.role,
+                action="LOGIN",
+                target_type="user",
+                target_id=str(user_snapshot.id),
+                result=AuditResult.DENIED,
+                request_id=request_id,
+                source_ip=source_ip,
+                details={"reason": "user_suspended"},
+            )
+            await session.commit()
+            raise AppError(
+                code=ErrorCode.AUTH_USER_SUSPENDED,
+                message="This account has been suspended.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+
+        if user_snapshot.locked_until is not None and user_snapshot.locked_until > now:
+            await AuditService.log_event(
+                session,
+                actor_id=user_snapshot.id,
+                actor_role=user_snapshot.role,
+                action="LOGIN",
+                target_type="user",
+                target_id=str(user_snapshot.id),
+                result=AuditResult.DENIED,
+                request_id=request_id,
+                source_ip=source_ip,
+                details={
+                    "reason": "account_locked",
+                    "locked_until": user_snapshot.locked_until.isoformat(),
+                },
+            )
+            await session.commit()
+            raise AppError(
+                code=ErrorCode.AUTH_ACCOUNT_LOCKED,
+                message="Account is temporarily locked due to too many failed login attempts.",
+                status_code=status.HTTP_403_FORBIDDEN,
+                details={"locked_until": user_snapshot.locked_until.isoformat()},
+            )
+
+        target_user_id = user_snapshot.id
+        target_pw_hash = user_snapshot.password_hash
+        await session.rollback()
+        password_ok = await verify_password_async(data.password, target_pw_hash)
+
+        user = (
+            await session.execute(select(User).where(User.id == target_user_id).with_for_update())
+        ).scalar_one()
 
         if user.status == UserStatus.SUSPENDED.value:
             await AuditService.log_event(
@@ -198,7 +253,7 @@ class AuthService:
             user.failed_login_attempts = 0
             user.locked_until = None
 
-        if not await verify_password_async(data.password, user.password_hash):
+        if not password_ok:
             user.failed_login_attempts += 1
             locked = user.failed_login_attempts >= MAX_FAILED_LOGIN_ATTEMPTS
             if locked:

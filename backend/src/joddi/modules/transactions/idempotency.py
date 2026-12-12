@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -13,7 +14,7 @@ from uuid import UUID
 
 from fastapi import status
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -27,6 +28,7 @@ IN_FLIGHT_STALE_AFTER = timedelta(minutes=2)
 MAX_RETRY_ATTEMPTS = 3
 RETRY_BACKOFF_SECONDS = (0.02, 0.05, 0.12)
 RETRYABLE_SQLSTATES = frozenset({"40P01", "40001"})
+_ACTIVE_CLAIM_AT: ContextVar[datetime | None] = ContextVar("joddi_active_claim_at", default=None)
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,7 @@ class IdempotencyClaimResult:
 
     claimed: bool
     record_id: UUID
+    claimed_at: datetime | None = None
     status_code: int | None = None
     response_body: dict[str, Any] | None = None
 
@@ -143,6 +146,7 @@ class IdempotencyService:
                     idempotency_key=idempotency_key,
                     request_hash=request_hash,
                     status=IdempotencyStatus.IN_FLIGHT.value,
+                    created_at=now,
                     expires_at=now + IDEMPOTENCY_TTL,
                 )
                 .on_conflict_do_nothing(index_elements=["user_id", "idempotency_key"])
@@ -151,7 +155,7 @@ class IdempotencyService:
             inserted_id = (await session.execute(insert_stmt)).scalar_one_or_none()
             if inserted_id is not None:
                 await session.commit()
-                return IdempotencyClaimResult(claimed=True, record_id=inserted_id)
+                return IdempotencyClaimResult(claimed=True, record_id=inserted_id, claimed_at=now)
 
             existing = (
                 await session.execute(
@@ -164,13 +168,17 @@ class IdempotencyService:
                 )
             ).scalar_one()
 
-            # Reclaim expired keys or stale IN_FLIGHT keys left behind by crashed workers.
+            # Reclaim expired keys, stale IN_FLIGHT keys, or transient 5xx failures.
             is_expired = existing.expires_at <= now
             is_stale_in_flight = (
                 existing.status == IdempotencyStatus.IN_FLIGHT.value
                 and existing.created_at <= now - IN_FLIGHT_STALE_AFTER
             )
-            if is_expired or is_stale_in_flight:
+            is_retryable_5xx = (
+                existing.status == IdempotencyStatus.FAILED.value
+                and (existing.response_status_code or 0) >= status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+            if is_expired:
                 existing.request_hash = request_hash
                 existing.status = IdempotencyStatus.IN_FLIGHT.value
                 existing.response_status_code = None
@@ -179,7 +187,7 @@ class IdempotencyService:
                 existing.created_at = now
                 existing.expires_at = now + IDEMPOTENCY_TTL
                 await session.commit()
-                return IdempotencyClaimResult(claimed=True, record_id=existing.id)
+                return IdempotencyClaimResult(claimed=True, record_id=existing.id, claimed_at=now)
 
             if existing.request_hash != request_hash:
                 raise AppError(
@@ -187,6 +195,16 @@ class IdempotencyService:
                     message="Idempotency-Key was already used with a different request payload.",
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 )
+
+            if is_stale_in_flight or is_retryable_5xx:
+                existing.status = IdempotencyStatus.IN_FLIGHT.value
+                existing.response_status_code = None
+                existing.response_body = None
+                existing.transaction_id = None
+                existing.created_at = now
+                existing.expires_at = now + IDEMPOTENCY_TTL
+                await session.commit()
+                return IdempotencyClaimResult(claimed=True, record_id=existing.id, claimed_at=now)
 
             if existing.status == IdempotencyStatus.IN_FLIGHT.value:
                 raise AppError(
@@ -213,16 +231,29 @@ class IdempotencyService:
         transaction_id: UUID | None = None,
     ) -> None:
         """Persist COMPLETED snapshot inside the same ACID database transaction as posting."""
-        await session.execute(
-            update(IdempotencyKey)
-            .where(IdempotencyKey.id == record_id)
-            .values(
+        stmt = update(IdempotencyKey).where(
+            IdempotencyKey.id == record_id,
+            IdempotencyKey.status == IdempotencyStatus.IN_FLIGHT.value,
+        )
+        expected_claimed_at = _ACTIVE_CLAIM_AT.get()
+        if expected_claimed_at is not None:
+            stmt = stmt.where(IdempotencyKey.created_at == expected_claimed_at)
+        res = await session.execute(
+            stmt.values(
                 status=IdempotencyStatus.COMPLETED.value,
                 response_status_code=status_code,
                 response_body=response_body,
                 transaction_id=transaction_id,
             )
         )
+        rowcount = res.rowcount if isinstance(res, CursorResult) else 0
+        if rowcount != 1:
+            raise AppError(
+                code=ErrorCode.IDEMPOTENCY_IN_FLIGHT,
+                message="Idempotency claim expired or was superseded; please retry.",
+                status_code=status.HTTP_409_CONFLICT,
+                headers={"Retry-After": "1"},
+            )
 
     @staticmethod
     async def mark_failed(
@@ -276,62 +307,66 @@ async def run_idempotent_with_retry(
         )
 
     last_db_error: DBAPIError | None = None
-    for attempt in range(MAX_RETRY_ATTEMPTS):
-        try:
-            async with session_factory() as session:
-                result_model = await posting_fn(session, claim.record_id)
-                return MoneyMovementResult(
-                    status_code=success_status_code,
-                    body=result_model.model_dump(mode="json"),
-                    replayed=False,
+    claim_token = _ACTIVE_CLAIM_AT.set(claim.claimed_at)
+    try:
+        for attempt in range(MAX_RETRY_ATTEMPTS):
+            try:
+                async with session_factory() as session:
+                    result_model = await posting_fn(session, claim.record_id)
+                    return MoneyMovementResult(
+                        status_code=success_status_code,
+                        body=result_model.model_dump(mode="json"),
+                        replayed=False,
+                    )
+            except DBAPIError as exc:
+                if is_retryable_db_error(exc) and attempt < MAX_RETRY_ATTEMPTS - 1:
+                    last_db_error = exc
+                    await asyncio.sleep(RETRY_BACKOFF_SECONDS[attempt])
+                    continue
+                err_body = build_error_snapshot(
+                    AppError(
+                        code=ErrorCode.INTERNAL_SERVER_ERROR,
+                        message=db_error_message,
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    ),
+                    request_id,
                 )
-        except DBAPIError as exc:
-            if is_retryable_db_error(exc) and attempt < MAX_RETRY_ATTEMPTS - 1:
-                last_db_error = exc
-                await asyncio.sleep(RETRY_BACKOFF_SECONDS[attempt])
-                continue
-            err_body = build_error_snapshot(
-                AppError(
-                    code=ErrorCode.INTERNAL_SERVER_ERROR,
-                    message=db_error_message,
+                await IdempotencyService.mark_failed(
+                    session_factory,
+                    record_id=claim.record_id,
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                ),
-                request_id,
-            )
-            await IdempotencyService.mark_failed(
-                session_factory,
-                record_id=claim.record_id,
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                response_body=err_body,
-            )
-            raise
-        except AppError as exc:
-            err_body = build_error_snapshot(exc, request_id)
-            failed_txn_id = await on_app_error(exc) if on_app_error else None
-            await IdempotencyService.mark_failed(
-                session_factory,
-                record_id=claim.record_id,
-                status_code=exc.status_code,
-                response_body=err_body,
-                transaction_id=failed_txn_id,
-            )
-            raise
-        except Exception:
-            err_body = build_error_snapshot(
-                AppError(
-                    code=ErrorCode.INTERNAL_SERVER_ERROR,
-                    message=unexpected_error_message,
+                    response_body=err_body,
+                )
+                raise
+            except AppError as exc:
+                err_body = build_error_snapshot(exc, request_id)
+                failed_txn_id = await on_app_error(exc) if on_app_error else None
+                await IdempotencyService.mark_failed(
+                    session_factory,
+                    record_id=claim.record_id,
+                    status_code=exc.status_code,
+                    response_body=err_body,
+                    transaction_id=failed_txn_id,
+                )
+                raise
+            except Exception:
+                err_body = build_error_snapshot(
+                    AppError(
+                        code=ErrorCode.INTERNAL_SERVER_ERROR,
+                        message=unexpected_error_message,
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    ),
+                    request_id,
+                )
+                await IdempotencyService.mark_failed(
+                    session_factory,
+                    record_id=claim.record_id,
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                ),
-                request_id,
-            )
-            await IdempotencyService.mark_failed(
-                session_factory,
-                record_id=claim.record_id,
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                response_body=err_body,
-            )
-            raise
+                    response_body=err_body,
+                )
+                raise
+    finally:
+        _ACTIVE_CLAIM_AT.reset(claim_token)
 
     if last_db_error is not None:
         raise last_db_error

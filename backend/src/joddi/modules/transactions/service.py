@@ -191,6 +191,7 @@ class TransactionService:
 
         async def _post(session: AsyncSession, idem_record_id: UUID) -> TransactionResponse:
             nonlocal failed_ctx
+            failed_ctx = None
             locked = await LedgerPostingService.lock_accounts_in_order(
                 session, [data.destination_account_id]
             )
@@ -377,6 +378,7 @@ class TransactionService:
 
         async def _post(session: AsyncSession, idem_record_id: UUID) -> TransactionResponse:
             nonlocal failed_ctx
+            failed_ctx = None
             locked = await LedgerPostingService.lock_accounts_in_order(
                 session, [data.source_account_id]
             )
@@ -599,6 +601,7 @@ class TransactionService:
 
         async def _post(session: AsyncSession, idem_record_id: UUID) -> TransactionResponse:
             nonlocal failed_ctx
+            failed_ctx = None
             dest_id = (
                 await session.execute(
                     select(Account.id).where(
@@ -761,9 +764,14 @@ class TransactionService:
                             message="expected_rate must be a valid decimal.",
                             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                         ) from exc
-                    if expected_dec <= 0 or (
-                        abs(fx_quote.effective_rate - expected_dec) / expected_dec
-                        > Decimal("0.005")
+                    if not expected_dec.is_finite() or expected_dec <= 0:
+                        raise AppError(
+                            code=ErrorCode.VALIDATION_ERROR,
+                            message="expected_rate must be a finite positive decimal.",
+                            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        )
+                    if abs(fx_quote.effective_rate - expected_dec) / expected_dec > Decimal(
+                        "0.005"
                     ):
                         raise AppError(
                             code=ErrorCode.FX_RATE_SLIPPAGE,

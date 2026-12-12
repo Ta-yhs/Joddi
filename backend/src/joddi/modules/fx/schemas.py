@@ -58,11 +58,15 @@ class UpdateExchangeRateRequest(BaseModel):
     def validate_positive_rate(cls, value: str) -> str:
         try:
             dec = Decimal(value.strip())
+            if not dec.is_finite() or dec <= 0:
+                raise ValueError("Exchange rate must be strictly greater than zero.")
+            if dec >= Decimal("1e11"):
+                raise ValueError("Exchange rate exceeds maximum supported numeric range.")
+            return format(dec.quantize(Decimal("0.00000001")), "f")
+        except ValueError:
+            raise
         except Exception as exc:
             raise ValueError("Exchange rate must be a valid positive decimal.") from exc
-        if not dec.is_finite() or dec <= 0:
-            raise ValueError("Exchange rate must be strictly greater than zero.")
-        return format(dec.quantize(Decimal("0.00000001")), "f")
 
     @model_validator(mode="after")
     def validate_distinct_currencies(self) -> UpdateExchangeRateRequest:

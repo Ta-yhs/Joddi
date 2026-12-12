@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import smtplib
+import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage as StdEmailMessage
 from typing import Literal, Protocol
@@ -63,6 +64,12 @@ class ConsoleEmailProvider:
                 _mask_email(msg.to),
                 msg.action_url,
             )
+        elif settings.app_env == "production":
+            logger.warning(
+                "SMTP_HOST is not configured in production; email [%s] to=%s was not delivered.",
+                msg.purpose,
+                _mask_email(msg.to),
+            )
 
 
 class SmtpEmailProvider:
@@ -77,8 +84,9 @@ class SmtpEmailProvider:
         mime.set_content(msg.body_text)
 
         def _send_sync() -> None:
+            tls_context = ssl.create_default_context()
             with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as client:
-                client.starttls()
+                client.starttls(context=tls_context)
                 if settings.smtp_user and settings.smtp_password:
                     client.login(settings.smtp_user, settings.smtp_password)
                 client.send_message(mime)

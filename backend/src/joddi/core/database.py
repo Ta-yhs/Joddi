@@ -45,6 +45,10 @@ def get_engine() -> AsyncEngine:
             pool_size=settings.database_pool_size,
             max_overflow=settings.database_max_overflow,
             echo=settings.app_debug,
+            connect_args={
+                "command_timeout": 30,
+                "server_settings": {"statement_timeout": "30000"},
+            },
         )
     return _engine
 

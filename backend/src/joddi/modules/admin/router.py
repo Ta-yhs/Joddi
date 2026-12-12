@@ -51,7 +51,11 @@ from joddi.modules.identity.dependencies import (
 from joddi.modules.identity.models import User
 from joddi.modules.scheduled.schemas import ProcessDueScheduledResponse
 from joddi.modules.scheduled.service import ScheduledTransferService
-from joddi.modules.transactions.idempotency import compute_request_hash, parse_idempotency_key
+from joddi.modules.transactions.idempotency import (
+    compute_request_hash,
+    parse_idempotency_key,
+    run_idempotent_with_retry,
+)
 from joddi.modules.transactions.schemas import PaginatedTransactions, TransactionResponse
 
 admin_router = APIRouter(prefix="/api/v1/admin", tags=["Admin"])
@@ -145,7 +149,8 @@ async def admin_freeze_account(
         request_id=get_request_id(request),
         source_ip=get_client_ip(request),
     )
-    return AccountResponse.from_orm_account(account)
+    held = await AccountHoldService.compute_held_balance(session, account.id)
+    return AccountResponse.from_orm_account(account, held_balance=held)
 
 
 @admin_router.post(
@@ -170,7 +175,8 @@ async def admin_unfreeze_account(
         request_id=get_request_id(request),
         source_ip=get_client_ip(request),
     )
-    return AccountResponse.from_orm_account(account)
+    held = await AccountHoldService.compute_held_balance(session, account.id)
+    return AccountResponse.from_orm_account(account, held_balance=held)
 
 
 @admin_router.post(
@@ -359,18 +365,52 @@ async def admin_place_account_hold(
     account_id: UUID,
     payload: PlaceHoldRequest,
     request: Request,
+    idempotency_key_raw: str | None = Header(default=None, alias="Idempotency-Key"),
     admin: User = Depends(require_admin),
     session: AsyncSession = Depends(get_db_session),
-) -> AccountHoldResponse:
-    hold = await AccountHoldService.place_hold(
-        session,
-        admin=admin,
-        account_id=account_id,
-        data=payload,
-        request_id=get_request_id(request),
-        source_ip=get_client_ip(request),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
+) -> AccountHoldResponse | JSONResponse:
+    req_id = get_request_id(request)
+    src_ip = get_client_ip(request)
+    if idempotency_key_raw is None:
+        hold = await AccountHoldService.place_hold(
+            session,
+            admin=admin,
+            account_id=account_id,
+            data=payload,
+            request_id=req_id,
+            source_ip=src_ip,
+        )
+        return AccountHoldResponse.from_orm_hold(hold)
+
+    idem_key = parse_idempotency_key(idempotency_key_raw)
+    req_hash = compute_request_hash(
+        request.method, request.url.path, payload.model_dump(mode="json")
     )
-    return AccountHoldResponse.from_orm_hold(hold)
+
+    async def _post(idem_session: AsyncSession, record_id: UUID) -> AccountHoldResponse:
+        hold = await AccountHoldService.place_hold(
+            idem_session,
+            admin=admin,
+            account_id=account_id,
+            data=payload,
+            request_id=req_id,
+            source_ip=src_ip,
+            idempotency_record_id=record_id,
+        )
+        return AccountHoldResponse.from_orm_hold(hold)
+
+    result = await run_idempotent_with_retry(
+        session_factory,
+        user_id=admin.id,
+        idempotency_key=idem_key,
+        request_hash=req_hash,
+        request_id=req_id,
+        posting_fn=_post,
+        success_status_code=status.HTTP_201_CREATED,
+    )
+    headers = {"Idempotency-Replayed": "true"} if result.replayed else None
+    return JSONResponse(status_code=result.status_code, content=result.body, headers=headers)
 
 
 @admin_router.post(
@@ -434,18 +474,52 @@ async def admin_charge_account_fee(
     account_id: UUID,
     payload: ChargeFeeRequest,
     request: Request,
+    idempotency_key_raw: str | None = Header(default=None, alias="Idempotency-Key"),
     admin: User = Depends(require_admin),
     session: AsyncSession = Depends(get_db_session),
-) -> TransactionResponse:
-    txn = await AccountHoldService.charge_fee(
-        session,
-        admin=admin,
-        account_id=account_id,
-        data=payload,
-        request_id=get_request_id(request),
-        source_ip=get_client_ip(request),
+    session_factory: async_sessionmaker[AsyncSession] = Depends(get_db_session_factory),
+) -> TransactionResponse | JSONResponse:
+    req_id = get_request_id(request)
+    src_ip = get_client_ip(request)
+    if idempotency_key_raw is None:
+        txn = await AccountHoldService.charge_fee(
+            session,
+            admin=admin,
+            account_id=account_id,
+            data=payload,
+            request_id=req_id,
+            source_ip=src_ip,
+        )
+        return TransactionResponse.from_orm_transaction(txn)
+
+    idem_key = parse_idempotency_key(idempotency_key_raw)
+    req_hash = compute_request_hash(
+        request.method, request.url.path, payload.model_dump(mode="json")
     )
-    return TransactionResponse.from_orm_transaction(txn)
+
+    async def _post(idem_session: AsyncSession, record_id: UUID) -> TransactionResponse:
+        txn = await AccountHoldService.charge_fee(
+            idem_session,
+            admin=admin,
+            account_id=account_id,
+            data=payload,
+            request_id=req_id,
+            source_ip=src_ip,
+            idempotency_record_id=record_id,
+        )
+        return TransactionResponse.from_orm_transaction(txn)
+
+    result = await run_idempotent_with_retry(
+        session_factory,
+        user_id=admin.id,
+        idempotency_key=idem_key,
+        request_hash=req_hash,
+        request_id=req_id,
+        posting_fn=_post,
+        success_status_code=status.HTTP_201_CREATED,
+    )
+    headers = {"Idempotency-Replayed": "true"} if result.replayed else None
+    return JSONResponse(status_code=result.status_code, content=result.body, headers=headers)
 
 
 @admin_router.post(

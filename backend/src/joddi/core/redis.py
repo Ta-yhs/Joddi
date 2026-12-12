@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections import defaultdict, deque
+from collections import deque
 
 from redis.asyncio import Redis
 
@@ -49,28 +49,37 @@ class InProcessRateLimiter:
     """Sliding-window in-process fallback used when Redis is unavailable."""
 
     def __init__(self, max_buckets: int = 10_000) -> None:
-        self._buckets: dict[str, deque[float]] = defaultdict(deque)
+        # Store (bucket_expires_at, timestamps) so short windows don't evict long windows
+        self._buckets: dict[str, tuple[float, deque[float]]] = {}
         self._max_buckets = max_buckets
 
-    def _evict_expired(self, cutoff: float) -> None:
-        stale_keys = [k for k, q in self._buckets.items() if not q or q[-1] <= cutoff]
+    def _evict_expired(self, now: float) -> None:
+        stale_keys = [
+            k for k, (expires_at, q) in self._buckets.items() if not q or expires_at <= now
+        ]
         for k in stale_keys:
             del self._buckets[k]
-        while len(self._buckets) >= self._max_buckets:
-            oldest_key = next(iter(self._buckets))
-            del self._buckets[oldest_key]
+        if len(self._buckets) >= self._max_buckets:
+            # Evict earliest-expiring buckets first if still at capacity
+            by_expiry = sorted(self._buckets.items(), key=lambda item: item[1][0])
+            for k, _ in by_expiry[: len(self._buckets) - self._max_buckets + 1]:
+                del self._buckets[k]
 
     def check(self, key: str, limit: int, window_seconds: int) -> tuple[bool, int, int]:
         """Return (allowed, remaining, reset_epoch_seconds)."""
         now = time.time()
         cutoff = now - window_seconds
         if key not in self._buckets and len(self._buckets) >= self._max_buckets:
-            self._evict_expired(cutoff)
+            self._evict_expired(now)
 
-        bucket = self._buckets[key]
+        if key in self._buckets:
+            _, bucket = self._buckets[key]
+        else:
+            bucket = deque()
         while bucket and bucket[0] <= cutoff:
             bucket.popleft()
 
+        self._buckets[key] = (now + window_seconds, bucket)
         reset_at = int(now + window_seconds)
         if len(bucket) >= limit:
             return False, 0, reset_at

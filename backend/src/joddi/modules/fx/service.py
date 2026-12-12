@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_EVEN, Decimal
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from joddi.core.enums import CURRENCY_MINOR_UNITS, AuditResult, CurrencyCode
@@ -168,6 +168,10 @@ class FxService:
         source_ip: str | None,
     ) -> ExchangeRate:
         now = datetime.now(UTC)
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:pair))"),
+            {"pair": f"{base_currency.value}:{quote_currency.value}"},
+        )
         await session.execute(
             update(ExchangeRate)
             .where(

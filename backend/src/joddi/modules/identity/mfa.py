@@ -168,7 +168,10 @@ class MfaService:
         request_id: UUID,
         source_ip: str | None,
     ) -> dict[str, str]:
-        if user.totp_enabled:
+        locked_user = (
+            await session.execute(select(User).where(User.id == user.id).with_for_update())
+        ).scalar_one()
+        if locked_user.totp_enabled:
             raise AppError(
                 code=ErrorCode.MFA_ALREADY_ENABLED,
                 message="TOTP MFA is already enabled on this account.",
@@ -176,15 +179,15 @@ class MfaService:
             )
 
         secret = generate_totp_secret()
-        user.totp_secret_encrypted = encrypt_totp_secret(secret)
-        user.totp_last_used_step = None
+        locked_user.totp_secret_encrypted = encrypt_totp_secret(secret)
+        locked_user.totp_last_used_step = None
         await AuditService.log_event(
             session,
-            actor_id=user.id,
-            actor_role=user.role,
+            actor_id=locked_user.id,
+            actor_role=locked_user.role,
             action="MFA_TOTP_SETUP_INITIATED",
             target_type="user",
-            target_id=str(user.id),
+            target_id=str(locked_user.id),
             result=AuditResult.SUCCESS,
             request_id=request_id,
             source_ip=source_ip,
@@ -193,9 +196,9 @@ class MfaService:
 
         return {
             "secret": secret,
-            "otpauth_uri": build_otpauth_uri(secret, user.email),
+            "otpauth_uri": build_otpauth_uri(secret, locked_user.email),
             "issuer": "Joddi Lite",
-            "account_name": user.email,
+            "account_name": locked_user.email,
         }
 
     @staticmethod
@@ -330,6 +333,19 @@ class MfaService:
         request_id: UUID,
         source_ip: str | None,
     ) -> None:
+        user_snapshot = (await session.execute(select(User).where(User.id == user.id))).scalar_one()
+
+        if not user_snapshot.totp_enabled:
+            raise AppError(
+                code=ErrorCode.MFA_NOT_ENABLED,
+                message="TOTP MFA is not currently enabled.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        pw_hash = user_snapshot.password_hash
+        await session.rollback()
+        password_ok = await verify_password_async(password, pw_hash)
+
         locked_user = (
             await session.execute(select(User).where(User.id == user.id).with_for_update())
         ).scalar_one()
@@ -341,7 +357,7 @@ class MfaService:
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        if not await verify_password_async(password, locked_user.password_hash):
+        if not password_ok:
             await AuditService.log_event(
                 session,
                 actor_id=locked_user.id,

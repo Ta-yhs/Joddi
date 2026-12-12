@@ -3733,7 +3733,9 @@ export interface operations {
     adminPlaceAccountHold: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
             path: {
                 account_id: string;
             };
@@ -3838,7 +3840,9 @@ export interface operations {
     adminChargeAccountFee: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
             path: {
                 account_id: string;
             };

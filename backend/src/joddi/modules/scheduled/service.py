@@ -6,12 +6,12 @@ import asyncio
 import calendar
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import and_, exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -47,6 +47,8 @@ from joddi.modules.transactions.service import TransactionService
 
 logger = logging.getLogger(__name__)
 MAX_CONSECUTIVE_FAILURES = 3
+MAX_ACTIVE_SCHEDULES_PER_USER = 50
+STALE_PROCESSING_AFTER = timedelta(minutes=5)
 
 
 def _normalize_utc(dt: datetime) -> datetime:
@@ -147,8 +149,8 @@ class ScheduledTransferService:
         amount = parse_monetary_amount(data.amount, data.currency_code)
         dest_number = data.destination_account_number.strip()
 
-        async with session_factory() as check_session:
-            if settings.require_email_verification:
+        if settings.require_email_verification:
+            async with session_factory() as check_session:
                 fresh_verified_at = (
                     await check_session.execute(
                         select(User.email_verified_at).where(User.id == user.id)
@@ -215,6 +217,28 @@ class ScheduledTransferService:
         async def _persist_schedule(
             session: AsyncSession, idem_record_id: UUID | None
         ) -> ScheduledTransferResponse:
+            await session.execute(select(User.id).where(User.id == user.id).with_for_update())
+            active_count = int(
+                (
+                    await session.execute(
+                        select(func.count(ScheduledTransfer.id)).where(
+                            ScheduledTransfer.user_id == user.id,
+                            ScheduledTransfer.status.in_(("ACTIVE", "PAUSED")),
+                        )
+                    )
+                ).scalar_one()
+                or 0
+            )
+            if active_count >= MAX_ACTIVE_SCHEDULES_PER_USER:
+                raise AppError(
+                    code=ErrorCode.LIMIT_EXCEEDED,
+                    message=(
+                        f"Maximum of {MAX_ACTIVE_SCHEDULES_PER_USER} active or paused "
+                        "scheduled transfers reached."
+                    ),
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                )
+
             src = (
                 await session.execute(select(Account).where(Account.id == data.source_account_id))
             ).scalar_one_or_none()
@@ -520,42 +544,61 @@ class ScheduledTransferService:
         skipped = 0
 
         async with session_factory() as claim_session:
-            due_schedules = list(
-                (
+            stale_cutoff = run_now - STALE_PROCESSING_AFTER
+            fresh_processing_exists = exists(
+                select(ScheduledTransferRun.id).where(
+                    ScheduledTransferRun.scheduled_transfer_id == ScheduledTransfer.id,
+                    ScheduledTransferRun.scheduled_for == ScheduledTransfer.next_run_at,
+                    ScheduledTransferRun.status == "PROCESSING",
+                    ScheduledTransferRun.executed_at > stale_cutoff,
+                )
+            )
+            due_rows = (
+                await claim_session.execute(
+                    select(ScheduledTransfer, User)
+                    .join(User, User.id == ScheduledTransfer.user_id)
+                    .where(
+                        ScheduledTransfer.status == "ACTIVE",
+                        ScheduledTransfer.next_run_at <= run_now,
+                        User.status == "ACTIVE",
+                        ~fresh_processing_exists,
+                    )
+                    .order_by(ScheduledTransfer.next_run_at.asc())
+                    .limit(limit)
+                    .with_for_update(of=ScheduledTransfer, skip_locked=True)
+                )
+            ).all()
+            for schedule, owner in due_rows:
+                stale_run = (
                     await claim_session.execute(
-                        select(ScheduledTransfer)
+                        select(ScheduledTransferRun)
                         .where(
-                            ScheduledTransfer.status == "ACTIVE",
-                            ScheduledTransfer.next_run_at <= run_now,
+                            and_(
+                                ScheduledTransferRun.scheduled_transfer_id == schedule.id,
+                                ScheduledTransferRun.scheduled_for == schedule.next_run_at,
+                                ScheduledTransferRun.status == "PROCESSING",
+                                ScheduledTransferRun.executed_at <= stale_cutoff,
+                            )
                         )
-                        .order_by(ScheduledTransfer.next_run_at.asc())
-                        .limit(limit)
                         .with_for_update(skip_locked=True)
                     )
-                )
-                .scalars()
-                .all()
-            )
-            for schedule in due_schedules:
-                owner = (
-                    await claim_session.execute(select(User).where(User.id == schedule.user_id))
                 ).scalar_one_or_none()
-                if owner is None or owner.status != "ACTIVE":
-                    skipped += 1
-                    continue
-
-                run = ScheduledTransferRun(
-                    scheduled_transfer_id=schedule.id,
-                    scheduled_for=schedule.next_run_at,
-                    status="PROCESSING",
-                )
-                try:
-                    async with claim_session.begin_nested():
-                        claim_session.add(run)
-                        await claim_session.flush()
-                except IntegrityError:
-                    skipped += 1
-                    continue
+                if stale_run is not None:
+                    stale_run.executed_at = run_now
+                    run = stale_run
+                else:
+                    run = ScheduledTransferRun(
+                        scheduled_transfer_id=schedule.id,
+                        scheduled_for=schedule.next_run_at,
+                        status="PROCESSING",
+                    )
+                    try:
+                        async with claim_session.begin_nested():
+                            claim_session.add(run)
+                            await claim_session.flush()
+                    except IntegrityError:
+                        skipped += 1
+                        continue
 
                 claimed.append(
                     _ClaimedScheduledItem(
@@ -664,39 +707,41 @@ class ScheduledTransferService:
                     run_row.transaction_id = txn_id
                     schedule_row.failure_count = 0
                     schedule_row.last_error = None
-                    if schedule_row.schedule_type == "ONE_TIME":
-                        schedule_row.status = "COMPLETED"
-                    elif schedule_row.status == "ACTIVE":
-                        day = (
-                            schedule_row.day_of_month
-                            or item.scheduled_for.astimezone(VIENTIANE_TZ).day
-                        )
-                        schedule_row.next_run_at = compute_next_monthly_run(
-                            item.scheduled_for,
-                            day,
-                            after_utc=max(run_now, item.scheduled_for),
-                        )
+                    if schedule_row.status != "CANCELLED":
+                        if schedule_row.schedule_type == "ONE_TIME":
+                            schedule_row.status = "COMPLETED"
+                        elif schedule_row.status == "ACTIVE":
+                            day = (
+                                schedule_row.day_of_month
+                                or item.scheduled_for.astimezone(VIENTIANE_TZ).day
+                            )
+                            schedule_row.next_run_at = compute_next_monthly_run(
+                                item.scheduled_for,
+                                day,
+                                after_utc=max(run_now, item.scheduled_for),
+                            )
                 else:
                     run_row.status = "FAILED"
                     run_row.error_code = err_code
                     run_row.error_message = err_msg
                     schedule_row.failure_count += 1
                     schedule_row.last_error = err_msg
-                    if (
-                        schedule_row.schedule_type == "ONE_TIME"
-                        or schedule_row.failure_count >= MAX_CONSECUTIVE_FAILURES
-                    ):
-                        schedule_row.status = "PAUSED"
-                    elif schedule_row.status == "ACTIVE":
-                        day = (
-                            schedule_row.day_of_month
-                            or item.scheduled_for.astimezone(VIENTIANE_TZ).day
-                        )
-                        schedule_row.next_run_at = compute_next_monthly_run(
-                            item.scheduled_for,
-                            day,
-                            after_utc=max(run_now, item.scheduled_for),
-                        )
+                    if schedule_row.status != "CANCELLED":
+                        if (
+                            schedule_row.schedule_type == "ONE_TIME"
+                            or schedule_row.failure_count >= MAX_CONSECUTIVE_FAILURES
+                        ):
+                            schedule_row.status = "PAUSED"
+                        elif schedule_row.status == "ACTIVE":
+                            day = (
+                                schedule_row.day_of_month
+                                or item.scheduled_for.astimezone(VIENTIANE_TZ).day
+                            )
+                            schedule_row.next_run_at = compute_next_monthly_run(
+                                item.scheduled_for,
+                                day,
+                                after_utc=max(run_now, item.scheduled_for),
+                            )
 
                 await AuditService.log_event(
                     finalize_session,

@@ -36,6 +36,8 @@ def parse_monetary_amount(raw: str, currency: CurrencyCode) -> Decimal:
 
     if not value.is_finite() or value <= 0:
         raise ValueError("Amount must be strictly greater than zero.")
+    if value >= Decimal("1e15"):
+        raise ValueError("Amount exceeds maximum supported precision (15 integer digits).")
 
     minor_units = CURRENCY_MINOR_UNITS[currency]
     frac_digits = len(raw.split(".", 1)[1]) if "." in raw else 0
@@ -47,7 +49,10 @@ def parse_monetary_amount(raw: str, currency: CurrencyCode) -> Decimal:
         )
 
     quantizer = Decimal("1") if minor_units == 0 else Decimal(f"1e-{minor_units}")
-    return value.quantize(quantizer)
+    try:
+        return value.quantize(quantizer)
+    except InvalidOperation as exc:
+        raise ValueError("Amount exceeds supported numeric precision.") from exc
 
 
 def format_monetary_amount(value: Decimal, currency: CurrencyCode) -> str:

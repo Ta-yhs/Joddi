@@ -189,6 +189,17 @@ class LedgerPostingService:
             func.sum(case((LedgerEntry.side == LedgerSide.CREDIT.value, LedgerEntry.amount))),
             Decimal("0"),
         )
+        checked_journals_subq = (
+            select(LedgerEntry.journal_entry_id, LedgerEntry.currency_code)
+            .group_by(LedgerEntry.journal_entry_id, LedgerEntry.currency_code)
+            .subquery()
+        )
+        checked_journals = int(
+            (
+                await session.execute(select(func.count()).select_from(checked_journals_subq))
+            ).scalar_one()
+            or 0
+        )
         i1_rows = (
             await session.execute(
                 select(
@@ -196,23 +207,24 @@ class LedgerPostingService:
                     LedgerEntry.currency_code,
                     debit_expr.label("total_debit"),
                     credit_expr.label("total_credit"),
-                ).group_by(LedgerEntry.journal_entry_id, LedgerEntry.currency_code)
+                )
+                .group_by(LedgerEntry.journal_entry_id, LedgerEntry.currency_code)
+                .having(debit_expr != credit_expr)
             )
         ).all()
 
         i1_failed = 0
         for row in i1_rows:
-            if row.total_debit != row.total_credit:
-                i1_failed += 1
-                discrepancies.append(
-                    {
-                        "invariant": "I-1",
-                        "journal_entry_id": str(row.journal_entry_id),
-                        "currency_code": row.currency_code,
-                        "total_debit": str(row.total_debit),
-                        "total_credit": str(row.total_credit),
-                    }
-                )
+            i1_failed += 1
+            discrepancies.append(
+                {
+                    "invariant": "I-1",
+                    "journal_entry_id": str(row.journal_entry_id),
+                    "currency_code": row.currency_code,
+                    "total_debit": str(row.total_debit),
+                    "total_credit": str(row.total_credit),
+                }
+            )
 
         # I-2: Every customer account's stored ledger_balance == SUM(CREDIT) - SUM(DEBIT)
         net_credit_subq = (
@@ -237,85 +249,92 @@ class LedgerPostingService:
             .group_by(LedgerEntry.account_id)
             .subquery()
         )
+        checked_accounts = int(
+            (await session.execute(select(func.count(Account.id)))).scalar_one() or 0
+        )
+        computed_col = func.coalesce(net_credit_subq.c.computed_balance, Decimal("0"))
         i2_rows = (
             await session.execute(
                 select(
                     Account.id,
                     Account.currency_code,
                     Account.ledger_balance,
-                    func.coalesce(net_credit_subq.c.computed_balance, Decimal("0")).label(
-                        "computed_balance"
-                    ),
-                ).outerjoin(net_credit_subq, Account.id == net_credit_subq.c.account_id)
+                    computed_col.label("computed_balance"),
+                )
+                .outerjoin(net_credit_subq, Account.id == net_credit_subq.c.account_id)
+                .where(Account.ledger_balance != computed_col)
             )
         ).all()
 
         i2_failed = 0
         for row in i2_rows:
-            if row.ledger_balance != row.computed_balance:
-                i2_failed += 1
-                discrepancies.append(
-                    {
-                        "invariant": "I-2",
-                        "account_id": str(row.id),
-                        "currency_code": row.currency_code,
-                        "stored_balance": str(row.ledger_balance),
-                        "computed_balance": str(row.computed_balance),
-                    }
-                )
+            i2_failed += 1
+            discrepancies.append(
+                {
+                    "invariant": "I-2",
+                    "account_id": str(row.id),
+                    "currency_code": row.currency_code,
+                    "stored_balance": str(row.ledger_balance),
+                    "computed_balance": str(row.computed_balance),
+                }
+            )
 
         # I-3: Per currency, net debit across all GL accounts == SUM(accounts.ledger_balance)
+        gl_net_expr = func.coalesce(
+            func.sum(case((LedgerEntry.side == LedgerSide.DEBIT.value, LedgerEntry.amount))),
+            Decimal("0"),
+        ) - func.coalesce(
+            func.sum(case((LedgerEntry.side == LedgerSide.CREDIT.value, LedgerEntry.amount))),
+            Decimal("0"),
+        )
+
+        gl_total_by_ccy = {
+            str(r.currency_code): (r.gl_total_net or Decimal("0"))
+            for r in (
+                await session.execute(
+                    select(
+                        LedgerEntry.currency_code,
+                        gl_net_expr.label("gl_total_net"),
+                    )
+                    .where(LedgerEntry.gl_account_id.is_not(None))
+                    .group_by(LedgerEntry.currency_code)
+                )
+            ).all()
+        }
+        gl_1000_by_ccy = {
+            str(r.currency_code): (r.gl_net or Decimal("0"))
+            for r in (
+                await session.execute(
+                    select(
+                        LedgerEntry.currency_code,
+                        gl_net_expr.label("gl_net"),
+                    )
+                    .join(GLAccount, LedgerEntry.gl_account_id == GLAccount.id)
+                    .where(GLAccount.code.like("1000-%"))
+                    .group_by(LedgerEntry.currency_code)
+                )
+            ).all()
+        }
+        cust_sum_by_ccy = {
+            str(r.currency_code): (r.cust_sum or Decimal("0"))
+            for r in (
+                await session.execute(
+                    select(
+                        Account.currency_code,
+                        func.coalesce(func.sum(Account.ledger_balance), Decimal("0")).label(
+                            "cust_sum"
+                        ),
+                    ).group_by(Account.currency_code)
+                )
+            ).all()
+        }
+
         i3_currencies: dict[str, dict[str, str]] = {}
         i3_passed = True
         for ccy in CurrencyCode:
-            gl_net_expr = func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            LedgerEntry.side == LedgerSide.DEBIT.value,
-                            LedgerEntry.amount,
-                        )
-                    )
-                ),
-                Decimal("0"),
-            ) - func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            LedgerEntry.side == LedgerSide.CREDIT.value,
-                            LedgerEntry.amount,
-                        )
-                    )
-                ),
-                Decimal("0"),
-            )
-            gl_total_row = (
-                await session.execute(
-                    select(gl_net_expr.label("gl_total_net")).where(
-                        LedgerEntry.gl_account_id.is_not(None),
-                        LedgerEntry.currency_code == ccy.value,
-                    )
-                )
-            ).scalar_one()
-            gl_total_net: Decimal = gl_total_row or Decimal("0")
-
-            gl_1000_row = (
-                await session.execute(
-                    select(gl_net_expr.label("gl_net"))
-                    .join(GLAccount, LedgerEntry.gl_account_id == GLAccount.id)
-                    .where(GLAccount.code == f"1000-{ccy.value}")
-                )
-            ).scalar_one()
-            gl_1000_net: Decimal = gl_1000_row or Decimal("0")
-
-            cust_sum_row = (
-                await session.execute(
-                    select(func.coalesce(func.sum(Account.ledger_balance), Decimal("0"))).where(
-                        Account.currency_code == ccy.value
-                    )
-                )
-            ).scalar_one()
-            cust_sum: Decimal = cust_sum_row or Decimal("0")
+            gl_total_net: Decimal = gl_total_by_ccy.get(ccy.value, Decimal("0"))
+            gl_1000_net: Decimal = gl_1000_by_ccy.get(ccy.value, Decimal("0"))
+            cust_sum: Decimal = cust_sum_by_ccy.get(ccy.value, Decimal("0"))
 
             delta = gl_total_net - cust_sum
             i3_currencies[ccy.value] = {
@@ -359,12 +378,12 @@ class LedgerPostingService:
         checks_summary: dict[str, object] = {
             "I1_journal_balance": {
                 "passed": i1_failed == 0,
-                "checked_journals": len(i1_rows),
+                "checked_journals": checked_journals,
                 "failed_count": i1_failed,
             },
             "I2_account_balance_consistency": {
                 "passed": i2_failed == 0,
-                "checked_accounts": len(i2_rows),
+                "checked_accounts": checked_accounts,
                 "failed_count": i2_failed,
             },
             "I3_system_conservation": {

@@ -25,10 +25,12 @@ from joddi.core.enums import (
 )
 from joddi.core.errors import AppError, ErrorCode
 from joddi.core.money import format_monetary_amount, parse_monetary_amount
+from joddi.core.security import mask_account_number
 from joddi.modules.accounts.models import Account
 from joddi.modules.audit.service import AuditService
 from joddi.modules.holds_fees.models import AccountHold, InterestAccrual
 from joddi.modules.holds_fees.schemas import (
+    AccountHoldResponse,
     ChargeFeeRequest,
     InterestAccrualResponse,
     InterestRunRequest,
@@ -37,7 +39,9 @@ from joddi.modules.holds_fees.schemas import (
 )
 from joddi.modules.identity.models import User
 from joddi.modules.ledger.service import LedgerPostingService, PostingLine
+from joddi.modules.transactions.idempotency import IdempotencyService
 from joddi.modules.transactions.models import Transaction
+from joddi.modules.transactions.schemas import TransactionResponse
 
 
 def _normalize_utc(dt: datetime) -> datetime:
@@ -125,6 +129,7 @@ class AccountHoldService:
         data: PlaceHoldRequest,
         request_id: UUID,
         source_ip: str | None,
+        idempotency_record_id: UUID | None = None,
     ) -> AccountHold:
         locked = await LedgerPostingService.lock_accounts_in_order(session, [account_id])
         account = locked.get(account_id)
@@ -206,6 +211,14 @@ class AccountHoldService:
                 "reason": hold.reason,
             },
         )
+        if idempotency_record_id is not None:
+            await session.refresh(hold)
+            await IdempotencyService.mark_completed(
+                session,
+                record_id=idempotency_record_id,
+                status_code=status.HTTP_201_CREATED,
+                response_body=AccountHoldResponse.from_orm_hold(hold).model_dump(mode="json"),
+            )
         await session.commit()
         await session.refresh(hold)
         return hold
@@ -346,7 +359,9 @@ class AccountHoldService:
         await LedgerPostingService.post_journal(
             session,
             transaction_id=txn.id,
-            description=f"Hold capture {hold.id} on {account.account_number}",
+            description=f"Hold capture {hold.id} on {mask_account_number(account.account_number)}"[
+                :255
+            ],
             lines=[
                 PostingLine(
                     side=LedgerSide.DEBIT,
@@ -397,6 +412,7 @@ class AccountHoldService:
         data: ChargeFeeRequest,
         request_id: UUID,
         source_ip: str | None,
+        idempotency_record_id: UUID | None = None,
     ) -> Transaction:
         locked = await LedgerPostingService.lock_accounts_in_order(session, [account_id])
         account = locked.get(account_id)
@@ -458,7 +474,10 @@ class AccountHoldService:
         await LedgerPostingService.post_journal(
             session,
             transaction_id=txn.id,
-            description=f"Fee charge on {account.account_number}: {data.description.strip()}",
+            description=(
+                f"Fee charge on {mask_account_number(account.account_number)}: "
+                f"{data.description.strip()}"
+            )[:255],
             lines=[
                 PostingLine(
                     side=LedgerSide.DEBIT,
@@ -493,6 +512,15 @@ class AccountHoldService:
                 "description": data.description.strip(),
             },
         )
+        if idempotency_record_id is not None:
+            await session.refresh(txn)
+            await IdempotencyService.mark_completed(
+                session,
+                record_id=idempotency_record_id,
+                status_code=status.HTTP_201_CREATED,
+                response_body=TransactionResponse.from_orm_transaction(txn).model_dump(mode="json"),
+                transaction_id=txn.id,
+            )
         await session.commit()
         await session.refresh(txn)
         return txn
@@ -547,16 +575,16 @@ class AccountHoldService:
                 ):
                     continue
 
-                existing = (
+                overlapping = (
                     await acc_session.execute(
                         select(InterestAccrual.id).where(
                             InterestAccrual.account_id == account.id,
-                            InterestAccrual.period_start == data.period_start,
-                            InterestAccrual.period_end == data.period_end,
+                            InterestAccrual.period_start <= data.period_end,
+                            InterestAccrual.period_end >= data.period_start,
                         )
                     )
-                ).scalar_one_or_none()
-                if existing is not None:
+                ).first()
+                if overlapping is not None:
                     continue
 
                 ccy = CurrencyCode(account.currency_code)
@@ -607,9 +635,9 @@ class AccountHoldService:
                         acc_session,
                         transaction_id=txn.id,
                         description=(
-                            f"Interest credit on {account.account_number} "
+                            f"Interest credit on {mask_account_number(account.account_number)} "
                             f"({data.period_start}..{data.period_end})"
-                        ),
+                        )[:255],
                         lines=[
                             PostingLine(
                                 side=LedgerSide.DEBIT,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import time
 from collections.abc import Callable, Coroutine
+from functools import lru_cache
 from typing import Any
 
 from fastapi import Request, Response, status
@@ -16,7 +17,8 @@ from joddi.core.redis import fallback_rate_limiter, get_redis_client
 type IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 
-def _parse_trusted_networks(entries: list[str]) -> tuple[IPNetwork, ...]:
+@lru_cache(maxsize=8)
+def _parse_trusted_networks(entries: tuple[str, ...]) -> tuple[IPNetwork, ...]:
     networks: list[IPNetwork] = []
     for raw in entries:
         cleaned = raw.strip()
@@ -46,10 +48,11 @@ def extract_client_ip(request: Request) -> str | None:
     except ValueError:
         return None
 
-    trusted_networks = _parse_trusted_networks(get_settings().trusted_proxy_ips)
+    trusted_networks = _parse_trusted_networks(tuple(get_settings().trusted_proxy_ips))
     if trusted_networks and _is_trusted_proxy(peer_ip, trusted_networks):
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
+        forwarded_headers = request.headers.getlist("x-forwarded-for")
+        if forwarded_headers:
+            forwarded = ",".join(forwarded_headers)
             # Walk right-to-left skipping trusted proxies to prevent leftmost-header spoofing.
             for part in reversed(forwarded.split(",")):
                 candidate = part.strip()

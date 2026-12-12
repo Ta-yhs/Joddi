@@ -7,6 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from cryptography.fernet import Fernet
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -107,7 +108,16 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_security(self) -> Settings:
-        """Refuse insecure dev defaults when running with APP_ENV=production."""
+        """Refuse insecure dev defaults and validate secrets/Fernet keys."""
+        mfa_key = self.mfa_encryption_key.strip()
+        if mfa_key:
+            try:
+                Fernet(mfa_key.encode("utf-8"))
+            except Exception as exc:
+                raise ValueError(
+                    "MFA_ENCRYPTION_KEY must be a valid 32-byte urlsafe base64 Fernet key."
+                ) from exc
+
         if self.app_env == "production":
             if (
                 len(self.jwt_secret_key.strip()) < 32
@@ -116,8 +126,18 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "JWT_SECRET_KEY must be set to a unique >=32-character secret in production."
                 )
+            if not mfa_key:
+                raise ValueError(
+                    "MFA_ENCRYPTION_KEY must be explicitly configured when APP_ENV=production."
+                )
             if not self.cookie_secure:
                 raise ValueError("COOKIE_SECURE must be true in production.")
+            if self.app_debug:
+                raise ValueError("APP_DEBUG must be false in production.")
+            if self.ai_provider != "mock" and not self.ai_api_key.strip():
+                raise ValueError(
+                    f"AI_API_KEY must be set when AI_PROVIDER={self.ai_provider} in production."
+                )
         return self
 
 

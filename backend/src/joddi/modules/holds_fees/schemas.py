@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 from joddi.core.enums import CurrencyCode
-from joddi.core.money import format_monetary_amount
+from joddi.core.money import VIENTIANE_TZ, format_monetary_amount
 from joddi.modules.holds_fees.models import AccountHold, InterestAccrual
 
 HoldStatus = Literal["ACTIVE", "RELEASED", "CAPTURED", "EXPIRED"]
@@ -71,6 +71,11 @@ class InterestRunRequest(BaseModel):
     def validate_period(self) -> InterestRunRequest:
         if self.period_end < self.period_start:
             raise ValueError("period_end must be greater than or equal to period_start.")
+        today_vientiane = datetime.now(VIENTIANE_TZ).date()
+        if self.period_end > today_vientiane:
+            raise ValueError("period_end cannot be in the future.")
+        if (self.period_end - self.period_start).days > 366:
+            raise ValueError("Interest accrual period cannot exceed 366 days.")
         return self
 
 
