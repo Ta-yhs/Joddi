@@ -28,7 +28,7 @@ flowchart LR
 - **Core Banking & Ledger:** Multi-currency customer accounts (`LAK`, `USD`, `THB`, max 5 open), double-entry immutable ledger (`1000` Cash Clearing, `1100` FX Clearing, `2000` Customer Deposits, `4000` Fee Income, `5000` Interest Expense), `SELECT ... FOR UPDATE` ascending-ID deadlock prevention, PostgreSQL idempotency keys, admin reversals, and invariant reconciliation (`I-1` to `I-3`).
 - **Identity & Security:** Dual-mode auth (Web `httpOnly` cookies + CSRF; Mobile `Bearer` JWT in `expo-secure-store` with single-flight refresh rotation & reuse detection), TOTP MFA with backup codes & high-value step-up tokens, email verification & password reset flows, plus Mobile biometric unlock & background privacy blur shield.
 - **Transfers, FX & Scheduling:** Same-currency and cross-currency FX transfers (with slippage checks and admin-managed rates/spreads), saved favorite beneficiaries, one-time and monthly recurring scheduled transfers with background worker execution, account holds (`available_balance = ledger_balance - active_holds`), fee charging, and period interest accrual.
-- **Read-Only AI Copilot:** Bilingual (`en`/`th`) SSE-streaming assistant backed by 4 strictly read-only tools, deterministic Python `Decimal` math, prompt-injection memo delimiting, and numeric claim validation.
+- **Read-Only AI Copilot:** Bilingual (`en`/`th`) SSE-streaming assistant backed by 7 strictly read-only tools (accounts/balances, transactions, spending summary, FX rates, active holds, scheduled transfers), deterministic Python `Decimal` math, prompt-injection memo delimiting, and numeric claim validation.
 
 ## Tech Stack
 
@@ -93,7 +93,12 @@ make dev-mobile
 ### 5. Full Stack via Docker Compose
 ```bash
 make docker-up      # Starts Postgres, Redis, Backend (auto-migrates), Frontend, and Caddy on :8080
+
+# Live DeepSeek MVP Demo (Production Mode — requires AI_API_KEY, JWT_SECRET_KEY, MFA_ENCRYPTION_KEY in .env)
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
+
+Mobile EAS build profiles (`development`, `preview`, `production`) are defined in [mobile/eas.json](mobile/eas.json).
 
 ## Common Commands
 

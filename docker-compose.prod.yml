@@ -1,0 +1,14 @@
+services:
+  backend:
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      AI_PROVIDER: ${AI_PROVIDER:-deepseek}
+      AI_API_KEY: ${AI_API_KEY:?AI_API_KEY must be set for DeepSeek MVP demo}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.deepseek.com}
+      AI_MODEL: ${AI_MODEL:-deepseek-chat}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-30}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in production}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY must be set in production}
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn joddi.main:app --host 0.0.0.0 --port 8000 --proxy-headers"]

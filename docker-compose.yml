@@ -2,6 +2,8 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-postgres_dev_pw}
@@ -20,7 +22,9 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    security_opt:
+      - no-new-privileges:true
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -32,6 +36,8 @@ services:
       context: .
       dockerfile: infra/backend.Dockerfile
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - path: .env
         required: false
@@ -40,6 +46,11 @@ services:
       DATABASE_MIGRATION_URL: postgresql+asyncpg://joddi_migrator:${JODDI_MIGRATOR_PASSWORD:-joddi_migrator_dev_pw}@postgres:5432/joddi_dev
       REDIS_URL: redis://redis:6379/0
       TRUSTED_PROXY_IPS: '["172.16.0.0/12","10.0.0.0/8"]'
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.deepseek.com}
+      AI_MODEL: ${AI_MODEL:-deepseek-chat}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-30}
     depends_on:
       postgres:
         condition: service_healthy
@@ -56,10 +67,14 @@ services:
       context: .
       dockerfile: infra/frontend.Dockerfile
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
 
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
     ports:

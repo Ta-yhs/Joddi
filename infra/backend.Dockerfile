@@ -6,14 +6,14 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 WORKDIR /app
 
-COPY backend/pyproject.toml backend/uv.lock* backend/.python-version ./
-RUN uv sync --no-install-project --no-dev
+COPY backend/pyproject.toml backend/uv.lock backend/.python-version ./
+RUN uv sync --frozen --no-install-project --no-dev
 
 COPY backend/src ./src
 COPY backend/scripts ./scripts
 COPY backend/alembic.ini ./
 COPY backend/migrations ./migrations
-RUN uv sync --no-dev
+RUN uv sync --frozen --no-dev
 
 FROM python:3.12-slim-bookworm AS runtime
 
