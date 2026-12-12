@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   AiStreamHttpError,
+  AiStreamInterruptedError,
   WebSessionRefreshManager,
   createWebAuthFetch,
   readCookie,
@@ -171,5 +172,54 @@ describe("streamAiMessage SSE framing and cleanup", () => {
     await expect(streamAiMessage("conv-1", "Hi", {}, undefined, mockFetch)).rejects.toBeInstanceOf(
       AiStreamHttpError,
     );
+  });
+
+  it("throws AiStreamInterruptedError if SSE closes before done and suppresses stale refresh expiration", async () => {
+    const encoder = new TextEncoder();
+    const partialStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('event: token\ndata: {"delta":"Partial"}\n\n'));
+        controller.close();
+      },
+    });
+    const mockStreamFetch = vi.fn<typeof fetch>(async () => {
+      return new Response(partialStream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    });
+
+    await expect(
+      streamAiMessage("conv-1", "Hi", {}, undefined, mockStreamFetch),
+    ).rejects.toBeInstanceOf(AiStreamInterruptedError);
+    expect(partialStream.locked).toBe(false);
+
+    document.cookie = "joddi_csrf=csrf-token-1; path=/";
+    const expiredSpy = vi.fn();
+    let releaseRefresh!: () => void;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const mockAuthFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/auth/refresh")) {
+        await refreshGate;
+        return new Response(null, { status: 401 });
+      }
+      return new Response(null, { status: 401 });
+    });
+
+    const manager = new WebSessionRefreshManager(mockAuthFetch);
+    manager.setOnSessionExpired(expiredSpy);
+    const authFetch = createWebAuthFetch(manager, mockAuthFetch);
+
+    const pendingCall = authFetch("/api/v1/users/me");
+    await new Promise((r) => setTimeout(r, 10));
+    manager.invalidateInFlightSession();
+    releaseRefresh();
+    const res = await pendingCall;
+
+    expect(res.status).toBe(401);
+    expect(expiredSpy).not.toHaveBeenCalled();
   });
 });

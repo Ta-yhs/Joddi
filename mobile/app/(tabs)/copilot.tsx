@@ -134,6 +134,9 @@ export default function CopilotScreen() {
     try {
       if (!convId) {
         const created = await createConvMutation.mutateAsync(trimmed.slice(0, 60));
+        if (abortController.signal.aborted) {
+          return;
+        }
         convId = created.id;
       }
 
@@ -261,7 +264,7 @@ export default function CopilotScreen() {
         }
         renderItem={({ item: msg }) => {
           const isUser = msg.role === "USER";
-          const validation = validationByMsgId[msg.id];
+          const validation = validationByMsgId[msg.id] ?? msg.validation_status;
           return (
             <View className={`max-w-[90%] ${isUser ? "self-end" : "self-start"}`}>
               <View

@@ -34,6 +34,7 @@ import { FieldLabel, Input, Select } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useAuth } from "@/contexts/AuthContext";
 import { useI18n } from "@/contexts/I18nContext";
+import { usePrivacy } from "@/contexts/PrivacyContext";
 import {
   ALL_CATEGORIES,
   maskAccountNumber,
@@ -91,6 +92,7 @@ function parseTab(raw: string | null): TransactTab {
 export function TransactPage() {
   const { user } = useAuth();
   const { language, shared, ui } = useI18n();
+  const { maskValue } = usePrivacy();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -380,7 +382,11 @@ export function TransactPage() {
           },
         });
         if (error || !data) {
-          setSubmitError(extractApiError(error, language).message);
+          const parsed = extractApiError(error, language);
+          if (parsed.code === "IDEMPOTENCY_PAYLOAD_MISMATCH") {
+            setIdempotencyKey(createIdempotencyKey());
+          }
+          setSubmitError(parsed.message);
           return;
         }
         setReceipt(data);
@@ -409,6 +415,9 @@ export function TransactPage() {
           }
           if (parsed.code === "MFA_ENROLLMENT_REQUIRED") {
             setEnrollmentRequired(true);
+          }
+          if (parsed.code === "IDEMPOTENCY_PAYLOAD_MISMATCH") {
+            setIdempotencyKey(createIdempotencyKey());
           }
           setSubmitError(parsed.message);
           return;
@@ -505,11 +514,14 @@ export function TransactPage() {
           if (parsed.code === "MFA_ENROLLMENT_REQUIRED") {
             setEnrollmentRequired(true);
           }
-          if (
-            parsed.code === "FX_RATE_SLIPPAGE" ||
-            parsed.code === "IDEMPOTENCY_PAYLOAD_MISMATCH"
-          ) {
+          if (parsed.code === "FX_RATE_SLIPPAGE") {
             setNeedsQuoteRefresh(true);
+          }
+          if (parsed.code === "IDEMPOTENCY_PAYLOAD_MISMATCH") {
+            setIdempotencyKey(createIdempotencyKey());
+            if (isCrossCurrency) {
+              setNeedsQuoteRefresh(true);
+            }
           }
           setSubmitError(parsed.message);
           return;
@@ -665,7 +677,7 @@ export function TransactPage() {
                   {eligibleAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
                       {acc.currency_code} · {maskAccountNumber(acc.account_number)} (
-                      {formatMoney(acc.available_balance, acc.currency_code)})
+                      {maskValue(formatMoney(acc.available_balance, acc.currency_code))})
                     </option>
                   ))}
                 </Select>

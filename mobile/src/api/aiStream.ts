@@ -34,7 +34,7 @@ export class AiStreamInterruptedError extends Error {
   }
 }
 
-const XHR_STREAM_TIMEOUT_MS = 45_000;
+const XHR_STREAM_TIMEOUT_MS = 90_000;
 
 /**
  * Incremental SSE parser supporting status, token, and done frames split across arbitrary chunks.
@@ -211,11 +211,13 @@ function streamViaXhr(
       if (settled) return;
       settled = true;
       cleanupSignal();
-      if (processedLength > 0) {
-        reject(new AiStreamInterruptedError("SSE stream timed out after partial response"));
-        return;
-      }
-      reject(new Error("SSE transport timeout"));
+      reject(
+        new AiStreamInterruptedError(
+          processedLength > 0
+            ? "SSE stream timed out after partial response"
+            : "SSE stream timed out before completion",
+        ),
+      );
     };
     xhr.send(JSON.stringify({ content }));
   });

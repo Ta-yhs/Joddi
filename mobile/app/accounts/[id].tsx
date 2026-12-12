@@ -91,7 +91,16 @@ export default function AccountDetailScreen() {
         <Text className="text-xs font-semibold text-fg">{shared.common.back}</Text>
       </Pressable>
 
-      {detailQuery.isLoading || !detail ? (
+      {detailQuery.isError ? (
+        <Card className="gap-3">
+          <Text className="text-sm text-rose-500">
+            {extractApiError(detailQuery.error, language).message}
+          </Text>
+          <Button variant="secondary" onPress={() => void detailQuery.refetch()}>
+            <Text>{shared.common.retry}</Text>
+          </Button>
+        </Card>
+      ) : detailQuery.isLoading || !detail ? (
         <View className="items-center py-12">
           <ActivityIndicator size="large" color="#3b82f6" />
         </View>

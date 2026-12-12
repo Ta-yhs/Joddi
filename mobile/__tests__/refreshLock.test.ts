@@ -2,6 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import { createAuthFetch } from "@/api/client";
 import { SingleFlightRefreshManager } from "@/auth/refreshLock";
 import { SecureTokenStore } from "@/auth/tokenStore";
+import { resolveMobileEndpointUrl } from "@/config/env";
 
 const resetSecureStore = () => {
   (SecureStore as unknown as { __resetMockStore: () => void }).__resetMockStore();
@@ -184,5 +185,18 @@ describe("SingleFlightRefreshManager & authFetch", () => {
     const res = await authFetch("http://localhost:8000/api/v1/auth/logout", { method: "POST" });
     expect(res.status).toBe(401);
     expect(onRevoked).not.toHaveBeenCalled();
+    const logoutCallInit = (logoutFetch as jest.Mock).mock.calls[0][1] as RequestInit;
+    expect(new Headers(logoutCallInit.headers).get("Authorization")).toBe("Bearer a1");
+    expect(new Headers(logoutCallInit.headers).get("X-Client-Type")).toBe("mobile");
+
+    expect(resolveMobileEndpointUrl("http://10.0.2.2:8000/", ":8000", true)).toBe(
+      "http://10.0.2.2:8000",
+    );
+    expect(resolveMobileEndpointUrl("https://api.joddi.example/", ":8000", false)).toBe(
+      "https://api.joddi.example",
+    );
+    expect(() => resolveMobileEndpointUrl("http://api.joddi.example", ":8000", false)).toThrow(
+      "Release mobile builds require HTTPS endpoint URLs.",
+    );
   });
 });

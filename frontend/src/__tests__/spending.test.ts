@@ -46,9 +46,21 @@ describe("web spending and FX classification", () => {
     expect(classified[2]?.displayAmount).toBe("345.00");
     expect(classified[2]?.displayCurrency).toBe("THB");
 
-    const spendingAmounts = txns
-      .filter((_, idx) => classified[idx]?.isOutgoingSpending)
-      .map((t) => t.amount);
+    const usdFee = {
+      type: "FEE" as const,
+      status: "COMPLETED" as const,
+      source_account_id: "acc-usd",
+      destination_account_id: null,
+      amount: "5.00",
+      currency_code: "USD" as const,
+      destination_amount: null,
+      destination_currency_code: null,
+    };
+
+    const spendingAmounts = [...txns, usdFee]
+      .map((t) => classifyTransactionForUser(t, owned))
+      .filter((c) => c.isOutgoingSpending && c.displayCurrency === "THB")
+      .map((c) => c.displayAmount);
     expect(sumAmounts(spendingAmounts, "THB")).toBe("25.00");
   });
 });

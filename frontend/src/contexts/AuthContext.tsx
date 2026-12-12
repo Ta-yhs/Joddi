@@ -10,7 +10,7 @@ import {
 import { Navigate, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import type { components } from "@joddi/shared/api";
-import { apiClient, webRefreshManager } from "@/api/client";
+import { apiClient, readCookie, webRefreshManager } from "@/api/client";
 import { useI18n } from "@/contexts/I18nContext";
 
 export type UserProfile = components["schemas"]["UserResponse"];
@@ -54,6 +54,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const fetchMeWithSingleRefresh = useCallback(async (): Promise<UserProfile | null> => {
+    if (!readCookie("joddi_csrf")) {
+      return null;
+    }
     // webAuthFetch transparently handles a single-flight 401 refresh + retry once.
     const res = await apiClient.GET("/api/v1/users/me");
     return res.data ?? null;
@@ -84,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error || !data) {
         return { error };
       }
+      webRefreshManager.invalidateInFlightSession();
       queryClient.clear();
       applyUser(data.user);
       return { user: data.user };
@@ -110,11 +114,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    webRefreshManager.invalidateInFlightSession();
     try {
       await apiClient.POST("/api/v1/auth/logout", {});
     } catch {
       /* clear local state even if network fails */
     }
+    webRefreshManager.invalidateInFlightSession();
     queryClient.clear();
     setUserState(null);
   }, [queryClient]);

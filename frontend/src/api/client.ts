@@ -32,11 +32,21 @@ export function readCookie(name: string): string | null {
 export class WebSessionRefreshManager {
   private inFlight: Promise<boolean> | null = null;
   private onSessionExpired?: () => void;
+  private sessionGeneration = 0;
 
   constructor(private readonly fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args)) {}
 
   setOnSessionExpired(listener?: () => void): void {
     this.onSessionExpired = listener;
+  }
+
+  getGeneration(): number {
+    return this.sessionGeneration;
+  }
+
+  invalidateInFlightSession(): void {
+    this.sessionGeneration += 1;
+    this.inFlight = null;
   }
 
   async refreshOnce(): Promise<boolean> {
@@ -46,13 +56,16 @@ export class WebSessionRefreshManager {
     if (this.inFlight) {
       return this.inFlight;
     }
-    this.inFlight = this.performRefresh().finally(() => {
-      this.inFlight = null;
+    const gen = this.sessionGeneration;
+    this.inFlight = this.performRefresh(gen).finally(() => {
+      if (gen === this.sessionGeneration) {
+        this.inFlight = null;
+      }
     });
     return this.inFlight;
   }
 
-  private async performRefresh(): Promise<boolean> {
+  private async performRefresh(gen: number): Promise<boolean> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
@@ -67,6 +80,9 @@ export class WebSessionRefreshManager {
         headers,
         body: "{}",
       });
+      if (gen !== this.sessionGeneration) {
+        return false;
+      }
       if (res.ok) {
         return true;
       }
@@ -113,13 +129,14 @@ export function createWebAuthFetch(
       return fetchImpl(input, { ...init, credentials: "include", headers });
     };
 
+    const reqGen = manager.getGeneration();
     const first = await dispatch(buildInit().headers);
     if (first.status !== 401 || shouldSkipRefresh(url)) {
       return first;
     }
 
     const refreshed = await manager.refreshOnce();
-    if (!refreshed) {
+    if (!refreshed || manager.getGeneration() !== reqGen) {
       return first;
     }
 
@@ -158,6 +175,13 @@ export class AiStreamHttpError extends Error {
   }
 }
 
+export class AiStreamInterruptedError extends Error {
+  constructor(message = "SSE stream closed before completion.") {
+    super(message);
+    this.name = "AiStreamInterruptedError";
+  }
+}
+
 /**
  * Send an AI chat message via fetch POST with Accept: text/event-stream, Double-Submit CSRF,
  * single-flight 401 refresh retry, and guaranteed stream reader cleanup.
@@ -168,7 +192,7 @@ export async function streamAiMessage(
   callbacks: StreamAiCallbacks,
   signal?: AbortSignal,
   fetchImpl: typeof fetch = webAuthFetch,
-): Promise<AiTurnResponse | null> {
+): Promise<AiTurnResponse> {
   const response = await fetchImpl(`/api/v1/ai/conversations/${conversationId}/messages`, {
     method: "POST",
     credentials: "include",
@@ -202,7 +226,7 @@ export async function streamAiMessage(
   }
 
   if (!response.body) {
-    return null;
+    throw new AiStreamInterruptedError("SSE stream closed before completion.");
   }
 
   const reader = response.body.getReader();
@@ -277,6 +301,10 @@ export async function streamAiMessage(
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
+  }
+
+  if (!doneTurn) {
+    throw new AiStreamInterruptedError("SSE stream closed before completion.");
   }
 
   return doneTurn;

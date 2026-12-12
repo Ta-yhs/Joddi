@@ -86,7 +86,7 @@ export function formatMoney(
   const signed = options?.signed ?? false;
 
   const decimal = new Decimal(amount);
-  const isNegative = decimal.isNegative();
+  const isNegative = decimal.lt(0);
   const isPositive = decimal.gt(0);
   const minorUnits = getCurrencyMinorUnits(currency);
   const fixed = decimal.abs().toFixed(minorUnits);

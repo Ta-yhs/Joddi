@@ -15,6 +15,7 @@ import {
 import type { components } from "@joddi/shared/api";
 import {
   AiStreamHttpError,
+  AiStreamInterruptedError,
   apiClient,
   extractApiError,
   streamAiMessage,
@@ -139,15 +140,18 @@ export function AssistantPage() {
     setPendingUserText(trimmed);
     setStreamingReply("");
 
+    const abortController = new AbortController();
+    streamAbortRef.current = abortController;
+
+    let convId = activeConvId;
     try {
-      let convId = activeConvId;
       if (!convId) {
         const created = await createConvMutation.mutateAsync(trimmed.slice(0, 60));
+        if (abortController.signal.aborted) {
+          return;
+        }
         convId = created.id;
       }
-
-      const abortController = new AbortController();
-      streamAbortRef.current = abortController;
 
       await streamAiMessage(
         convId,
@@ -176,6 +180,14 @@ export function AssistantPage() {
       await queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      if (err instanceof AiStreamInterruptedError) {
+        if (convId) {
+          void queryClient.invalidateQueries({ queryKey: ["ai-conversation", convId] });
+        }
+        void queryClient.invalidateQueries({ queryKey: ["ai-conversations"] });
+        setErrorBanner(err.message);
         return;
       }
       if (err instanceof AiStreamHttpError) {

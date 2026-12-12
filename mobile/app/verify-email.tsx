@@ -33,8 +33,15 @@ export default function VerifyEmailScreen() {
         return;
       }
       setOkMsg(data.email);
-      if (user) {
-        setUser({ ...user, email_verified: true, email_verified_at: new Date().toISOString() });
+      if (user && user.email.toLowerCase() === data.email.toLowerCase()) {
+        const me = await apiClient.GET("/api/v1/users/me");
+        setUser(
+          me.data ?? {
+            ...user,
+            email_verified: true,
+            email_verified_at: new Date().toISOString(),
+          },
+        );
       }
     } finally {
       setBusy(false);

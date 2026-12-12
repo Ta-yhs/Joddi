@@ -110,8 +110,8 @@ const ERROR_MESSAGES: Record<JoddiErrorCode, Record<LanguageCode, string>> = {
     th: "รายละเอียดธุรกรรมเปลี่ยนไปจากคำขอยืนยันเดิม กรุณาตรวจสอบและยืนยันใหม่",
   },
   CURRENCY_MISMATCH: {
-    en: "Cross-currency transfers are not supported. Both accounts must use the same currency.",
-    th: "ไม่รองรับการโอนข้ามสกุลเงิน บัญชีต้นทางและปลายทางต้องเป็นสกุลเงินเดียวกัน",
+    en: "Transaction currency does not match the selected account currency.",
+    th: "สกุลเงินของรายการไม่ตรงกับสกุลเงินของบัญชีที่เลือก",
   },
   SAME_ACCOUNT_TRANSFER: {
     en: "Source and destination accounts cannot be the same.",

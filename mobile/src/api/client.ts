@@ -5,15 +5,20 @@ import { SingleFlightRefreshManager } from "@/auth/refreshLock";
 import { tokenStore, type TokenStorage } from "@/auth/tokenStore";
 import { API_BASE_URL } from "@/config/env";
 
-const NO_REFRESH_PATHS = [
+const NO_AUTH_HEADER_PATHS = [
   "/api/v1/auth/login",
   "/api/v1/auth/register",
   "/api/v1/auth/refresh",
-  "/api/v1/auth/logout",
 ];
+
+const NO_REFRESH_PATHS = [...NO_AUTH_HEADER_PATHS, "/api/v1/auth/logout"];
 
 function isAuthPath(url: string): boolean {
   return url.includes("/api/v1/auth/");
+}
+
+function shouldSkipAuthHeader(url: string): boolean {
+  return NO_AUTH_HEADER_PATHS.some((path) => url.includes(path));
 }
 
 function shouldSkipRefresh(url: string): boolean {
@@ -67,7 +72,7 @@ export function createAuthFetch(
       if (isAuthPath(url)) {
         headers.set("X-Client-Type", "mobile");
       }
-      if (!shouldSkipRefresh(url)) {
+      if (!shouldSkipAuthHeader(url)) {
         let token = overrideToken ?? storage.getCachedAccessToken();
         if (!token) {
           const loaded = await storage.loadTokens();

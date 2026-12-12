@@ -35,6 +35,7 @@ describe("@joddi/shared money helpers", () => {
     assert.equal(formatMoney("1234.5", "THB"), "1,234.50 THB");
     assert.equal(formatMoney("99.99", "USD", { showSymbol: true }), "$99.99");
     assert.equal(formatMoney("-12.30", "USD", { signed: true }), "-12.30 USD");
+    assert.equal(formatMoney("-0.00", "USD"), "0.00 USD");
     assert.equal(compareAmounts("100.00", "99.99"), 1);
     assert.equal(sumAmounts(["0.10", "0.20", "1000.05"], "USD"), "1000.35");
     assert.equal(ratioOfAmounts("25.00", "100.00"), 0.25);

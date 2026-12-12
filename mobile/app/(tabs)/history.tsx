@@ -186,10 +186,8 @@ export default function HistoryScreen() {
           ) : null
         }
         renderItem={({ item: txn }) => {
-          const { isCredit, displayAmount, displayCurrency } = classifyTransactionForUser(
-            txn,
-            ownedIds,
-          );
+          const { isCredit, isSelfTransfer, displayAmount, displayCurrency } =
+            classifyTransactionForUser(txn, ownedIds);
 
           return (
             <Pressable
@@ -217,9 +215,13 @@ export default function HistoryScreen() {
                 className={`text-sm font-extrabold ${isCredit ? "text-emerald-500" : "text-fg"}`}
               >
                 {maskValue(
-                  formatMoney(isCredit ? displayAmount : `-${displayAmount}`, displayCurrency, {
-                    signed: true,
-                  }),
+                  formatMoney(
+                    isCredit || isSelfTransfer ? displayAmount : `-${displayAmount}`,
+                    displayCurrency,
+                    {
+                      signed: !isSelfTransfer,
+                    },
+                  ),
                 )}
               </Text>
             </Pressable>

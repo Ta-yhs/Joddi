@@ -82,12 +82,13 @@ export function DashboardPage() {
     for (const txn of items) {
       const classified = classifyTransactionForUser(txn, ownedAccountIds);
       if (!classified.isOutgoingSpending) continue;
-      if (compareAmounts(txn.amount, "0") <= 0) continue;
+      if (classified.displayCurrency !== selectedCurrency) continue;
+      if (compareAmounts(classified.displayAmount, "0") <= 0) continue;
       const existing = grouped.get(txn.category);
       if (existing) {
-        existing.push(txn.amount);
+        existing.push(classified.displayAmount);
       } else {
-        grouped.set(txn.category, [txn.amount]);
+        grouped.set(txn.category, [classified.displayAmount]);
       }
     }
 

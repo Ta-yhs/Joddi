@@ -414,7 +414,7 @@ export default function TransactScreen() {
           }
           setLastErrorCode(parsed.code ?? null);
           setSubmitError(parsed.message);
-          if (!keyRetained && parsed.code !== "IDEMPOTENCY_PAYLOAD_MISMATCH") {
+          if (!keyRetained) {
             setStep("FORM");
           }
           return;

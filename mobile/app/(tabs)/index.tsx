@@ -250,10 +250,8 @@ export default function DashboardScreen() {
         ) : (
           <View className="gap-2">
             {recentFive.map((txn) => {
-              const { isCredit, displayAmount, displayCurrency } = classifyTransactionForUser(
-                txn,
-                ownedAccountIds,
-              );
+              const { isCredit, isSelfTransfer, displayAmount, displayCurrency } =
+                classifyTransactionForUser(txn, ownedAccountIds);
 
               return (
                 <Pressable
@@ -282,9 +280,13 @@ export default function DashboardScreen() {
                     className={`text-xs font-bold ${isCredit ? "text-emerald-500" : "text-fg"}`}
                   >
                     {maskValue(
-                      formatMoney(isCredit ? displayAmount : `-${displayAmount}`, displayCurrency, {
-                        signed: true,
-                      }),
+                      formatMoney(
+                        isCredit || isSelfTransfer ? displayAmount : `-${displayAmount}`,
+                        displayCurrency,
+                        {
+                          signed: !isSelfTransfer,
+                        },
+                      ),
                     )}
                   </Text>
                 </Pressable>

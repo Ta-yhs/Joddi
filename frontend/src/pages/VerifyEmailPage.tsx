@@ -54,7 +54,7 @@ export function VerifyEmailPage() {
         }
         verifiedEmailRef.current = data.email;
         setStatusMsg(ui.auth.emailVerifiedSuccess);
-        if (user) {
+        if (user && user.email.toLowerCase() === data.email.toLowerCase()) {
           setUser({
             ...user,
             email_verified: true,
