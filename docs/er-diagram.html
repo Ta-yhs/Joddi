@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Joddi — Database ER Diagram (13 Tables)</title>
+  <title>Joddi — Database ER Diagram (22 Tables)</title>
   <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
   <style>
     :root {
@@ -408,12 +408,12 @@
       <div class="brand-badge">ER</div>
       <div class="brand-title">
         <h1>Joddi — Database ER Diagram</h1>
-        <p>13 Tables • Identity, Core Banking &amp; Ledger, AI Assistant, Integrity &amp; Audit</p>
+        <p>22 Tables • Identity &amp; MFA, Core Banking &amp; Ledger, FX &amp; Scheduling, AI Assistant, Integrity &amp; Audit</p>
       </div>
     </div>
 
     <div class="toolbar">
-      <button id="toggle-sidebar" title="แสดง/ซ่อนรายชื่อตาราง">☰ ตาราง (13)</button>
+      <button id="toggle-sidebar" title="แสดง/ซ่อนรายชื่อตาราง">☰ ตาราง (22)</button>
 
       <div class="btn-group">
         <button id="zoom-out" title="ย่อ (-)">−</button>
@@ -468,7 +468,7 @@
   <script>
     const MERMAID_SOURCE = `erDiagram
     %% ==========================================
-    %% 1. IDENTITY & SESSIONS (2 Tables)
+    %% 1. IDENTITY & SECURITY (5 Tables)
     %% ==========================================
     users {
         uuid id PK
@@ -481,6 +481,11 @@
         varchar status "ACTIVE, SUSPENDED"
         int failed_login_attempts "default 0"
         timestamptz locked_until "nullable"
+        text totp_secret_encrypted "nullable"
+        boolean totp_enabled "default false"
+        timestamptz totp_verified_at "nullable"
+        bigint totp_last_used_step "nullable"
+        timestamptz email_verified_at "nullable"
         timestamptz created_at
         timestamptz updated_at
     }
@@ -496,14 +501,44 @@
         timestamptz created_at
     }
 
+    user_mfa_backup_codes {
+        uuid id PK
+        uuid user_id FK
+        varchar code_hash
+        timestamptz used_at "nullable"
+        timestamptz created_at
+    }
+
+    mfa_step_up_tokens {
+        uuid id PK
+        uuid user_id FK
+        varchar token_hash UK
+        varchar action "TRANSFER, WITHDRAWAL, SCHEDULED_TRANSFER"
+        numeric amount "NUMERIC(19,4)"
+        varchar currency_code "LAK, USD, THB"
+        timestamptz expires_at
+        timestamptz consumed_at "nullable"
+        timestamptz created_at
+    }
+
+    auth_action_tokens {
+        uuid id PK
+        uuid user_id FK
+        varchar purpose "EMAIL_VERIFICATION, PASSWORD_RESET"
+        varchar token_hash UK
+        timestamptz expires_at
+        timestamptz used_at "nullable"
+        timestamptz created_at
+    }
+
     %% ==========================================
-    %% 2. CORE BANKING & LEDGER (6 Tables)
+    %% 2. CORE BANKING & LEDGER (8 Tables)
     %% ==========================================
     gl_accounts {
         uuid id PK
-        varchar code UK "1000-LAK, 1000-USD, 1000-THB, 2000-..."
-        varchar name "Cash Clearing, Customer Deposits"
-        varchar account_type "ASSET, LIABILITY"
+        varchar code UK "1000, 1100, 2000, 4000, 5000 per ccy"
+        varchar name "Cash Clearing, FX, Deposits, Fee, Interest"
+        varchar account_type "ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE"
         varchar normal_balance "DEBIT, CREDIT"
         varchar currency_code "LAK, USD, THB"
         timestamptz created_at
@@ -517,18 +552,23 @@
         varchar currency_code "LAK, USD, THB"
         varchar status "ACTIVE, FROZEN, CLOSED"
         numeric ledger_balance "NUMERIC(19,4) CHECK >= 0"
+        int annual_interest_rate_bps "default 150"
         timestamptz created_at
         timestamptz closed_at "nullable"
     }
 
     transactions {
         uuid id PK
-        varchar type "DEPOSIT, WITHDRAWAL, TRANSFER, REVERSAL"
+        varchar type "DEPOSIT, WITHDRAWAL, TRANSFER, REVERSAL, FEE, INTEREST"
         varchar status "PENDING, PROCESSING, COMPLETED, FAILED, REVERSED"
-        uuid source_account_id FK "nullable for DEPOSIT"
-        uuid destination_account_id FK "nullable for WITHDRAWAL"
+        uuid source_account_id FK "nullable for DEPOSIT/INTEREST"
+        uuid destination_account_id FK "nullable for WITHDRAWAL/FEE"
         numeric amount "NUMERIC(19,4) CHECK > 0"
         varchar currency_code "LAK, USD, THB"
+        numeric destination_amount "nullable for same-ccy"
+        varchar destination_currency_code "nullable for same-ccy"
+        numeric exchange_rate_applied "NUMERIC(19,8) nullable"
+        uuid exchange_rate_id FK "nullable"
         varchar category "FOOD, TRANSPORT, SHOPPING, BILLS, SALARY, TRANSFER, OTHER"
         uuid reversed_transaction_id UK,FK "self-ref for REVERSAL"
         uuid initiated_by_user_id FK
@@ -571,8 +611,93 @@
         timestamptz created_at "immutable"
     }
 
+    account_holds {
+        uuid id PK
+        uuid account_id FK
+        uuid created_by_user_id FK "nullable"
+        numeric amount "NUMERIC(19,4) CHECK > 0"
+        varchar currency_code "LAK, USD, THB"
+        varchar reason
+        varchar status "ACTIVE, RELEASED, CAPTURED, EXPIRED"
+        timestamptz expires_at "nullable"
+        timestamptz released_at "nullable"
+        uuid captured_transaction_id FK "nullable"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    interest_accruals {
+        uuid id PK
+        uuid account_id FK
+        date period_start
+        date period_end
+        numeric principal_balance "NUMERIC(19,4)"
+        int annual_rate_bps
+        numeric interest_amount "NUMERIC(19,4) CHECK >= 0"
+        varchar currency_code "LAK, USD, THB"
+        uuid transaction_id FK "nullable"
+        timestamptz created_at
+    }
+
     %% ==========================================
-    %% 3. AI ASSISTANT (3 Tables)
+    %% 3. FX, BENEFICIARIES & SCHEDULING (4 Tables)
+    %% ==========================================
+    exchange_rates {
+        uuid id PK
+        varchar base_currency "LAK, USD, THB"
+        varchar quote_currency "LAK, USD, THB"
+        numeric rate "NUMERIC(19,8) CHECK > 0"
+        int spread_bps "default 0"
+        timestamptz effective_at
+        boolean is_active "unique active pair"
+        uuid updated_by_user_id FK "nullable"
+        timestamptz created_at
+    }
+
+    beneficiaries {
+        uuid id PK
+        uuid user_id FK
+        varchar account_number
+        varchar nickname
+        varchar recipient_display_name
+        varchar currency_code "LAK, USD, THB"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    scheduled_transfers {
+        uuid id PK
+        uuid user_id FK
+        uuid source_account_id FK
+        varchar destination_account_number
+        numeric amount "NUMERIC(20,4) CHECK > 0"
+        varchar currency_code "LAK, USD, THB"
+        varchar category
+        varchar schedule_type "ONE_TIME, MONTHLY"
+        smallint day_of_month "nullable 1..31"
+        timestamptz next_run_at
+        timestamptz last_run_at "nullable"
+        varchar status "ACTIVE, PAUSED, COMPLETED, CANCELLED"
+        varchar description "nullable"
+        int failure_count "default 0"
+        varchar last_error "nullable"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    scheduled_transfer_runs {
+        uuid id PK
+        uuid scheduled_transfer_id FK
+        timestamptz scheduled_for
+        varchar status "PROCESSING, SUCCEEDED, FAILED"
+        uuid transaction_id FK "nullable"
+        varchar error_code "nullable"
+        varchar error_message "nullable"
+        timestamptz executed_at
+    }
+
+    %% ==========================================
+    %% 4. AI ASSISTANT (3 Tables)
     %% ==========================================
     ai_conversations {
         uuid id PK
@@ -608,7 +733,7 @@
     }
 
     %% ==========================================
-    %% 4. INTEGRITY & AUDIT (2 Tables)
+    %% 5. INTEGRITY & AUDIT (2 Tables)
     %% ==========================================
     reconciliation_runs {
         uuid id PK
@@ -640,6 +765,9 @@
     %% ==========================================
     users ||--o{ refresh_tokens : "owns"
     refresh_tokens |o--o| refresh_tokens : "rotated to"
+    users ||--o{ user_mfa_backup_codes : "has backup codes"
+    users ||--o{ mfa_step_up_tokens : "authorizes"
+    users ||--o{ auth_action_tokens : "verifies/resets"
     users ||--o{ accounts : "owns"
     gl_accounts ||--o{ accounts : "parent GL 2000"
 
@@ -647,6 +775,8 @@
     accounts |o--o{ transactions : "destination"
     transactions |o--o| transactions : "reverses"
     users ||--o{ transactions : "initiates"
+    exchange_rates |o--o{ transactions : "applied rate"
+    users |o--o{ exchange_rates : "updates"
 
     users ||--o{ idempotency_keys : "submits"
     transactions |o--o| idempotency_keys : "produces"
@@ -656,6 +786,18 @@
     journal_entries ||--|{ ledger_entries : "contains"
     accounts |o--o{ ledger_entries : "customer line"
     gl_accounts |o--o{ ledger_entries : "GL line"
+
+    accounts ||--o{ account_holds : "reserves"
+    users |o--o{ account_holds : "places"
+    transactions |o--o| account_holds : "captures"
+    accounts ||--o{ interest_accruals : "earns"
+    transactions |o--o| interest_accruals : "credits"
+
+    users ||--o{ beneficiaries : "saves"
+    users ||--o{ scheduled_transfers : "schedules"
+    accounts ||--o{ scheduled_transfers : "funds"
+    scheduled_transfers ||--o{ scheduled_transfer_runs : "executes"
+    transactions |o--o| scheduled_transfer_runs : "posts"
 
     users ||--o{ ai_conversations : "starts"
     ai_conversations ||--o{ ai_messages : "contains"
@@ -668,27 +810,42 @@
 
     const TABLE_GROUPS = [
       {
-        title: "1. Identity & Sessions (2)",
+        title: "1. Identity & Security (5)",
         color: "#38bdf8",
         tables: [
-          { name: "users", cols: 12 },
-          { name: "refresh_tokens", cols: 8 }
+          { name: "users", cols: 17 },
+          { name: "refresh_tokens", cols: 8 },
+          { name: "user_mfa_backup_codes", cols: 5 },
+          { name: "mfa_step_up_tokens", cols: 9 },
+          { name: "auth_action_tokens", cols: 7 }
         ]
       },
       {
-        title: "2. Core Banking & Ledger (6)",
+        title: "2. Core Banking & Ledger (8)",
         color: "#10b981",
         tables: [
           { name: "gl_accounts", cols: 7 },
-          { name: "accounts", cols: 9 },
-          { name: "transactions", cols: 15 },
+          { name: "accounts", cols: 10 },
+          { name: "transactions", cols: 19 },
           { name: "idempotency_keys", cols: 10 },
           { name: "journal_entries", cols: 5 },
-          { name: "ledger_entries", cols: 8 }
+          { name: "ledger_entries", cols: 8 },
+          { name: "account_holds", cols: 12 },
+          { name: "interest_accruals", cols: 10 }
         ]
       },
       {
-        title: "3. AI Assistant (3)",
+        title: "3. FX, Beneficiaries & Scheduling (4)",
+        color: "#ec4899",
+        tables: [
+          { name: "exchange_rates", cols: 9 },
+          { name: "beneficiaries", cols: 8 },
+          { name: "scheduled_transfers", cols: 17 },
+          { name: "scheduled_transfer_runs", cols: 8 }
+        ]
+      },
+      {
+        title: "4. AI Assistant (3)",
         color: "#818cf8",
         tables: [
           { name: "ai_conversations", cols: 7 },
@@ -697,7 +854,7 @@
         ]
       },
       {
-        title: "4. Integrity & Audit (2)",
+        title: "5. Integrity & Audit (2)",
         color: "#f59e0b",
         tables: [
           { name: "reconciliation_runs", cols: 8 },

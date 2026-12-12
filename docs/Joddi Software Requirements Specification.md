@@ -1,18 +1,18 @@
 # Joddi Lite: Software Requirements Specification
 
-November 25, 2026
+Version 1.1.0 — December 12, 2026
 
-Retains the core engineering differentiators—double-entry ledger, concurrency and idempotency guarantees, and a secure read-only AI finance assistant—while trimming secondary CRUD modules to ensure timely delivery of a polished live demo.
+Retains the core engineering differentiators—double-entry ledger, concurrency and idempotency guarantees, and a secure read-only AI finance assistant—while incorporating production-grade security (TOTP MFA + step-up authorization, email verification, password reset, mobile biometric unlock & privacy blur) and extended banking capabilities (cross-currency FX transfers, saved beneficiaries, scheduled/recurring transfers, account holds, fees, and interest accruals).
 
 ## 1. Introduction
 
 ### 1.1 Purpose
 
-This document defines the software requirements for **Joddi Lite**, a simulated digital banking platform with a secure, read-only AI finance assistant. It serves as the primary reference for database design (13-table ER schema), API specification, implementation, and automated testing.
+This document defines the software requirements for **Joddi Lite**, a simulated digital banking platform with a secure, read-only AI finance assistant. It serves as the primary reference for database design (22-table ER schema), API specification, implementation, and automated testing.
 
 ### 1.2 Project Overview
 
-Joddi Lite allows customers to hold simulated multi-currency accounts, execute virtual deposits, withdrawals, and same-currency transfers, inspect transaction history, and ask an AI assistant about their finances in English or Thai. Administrators can reverse completed transactions, trigger ledger reconciliation, and inspect audit logs. All money is simulated; no real bank, card network, or payment rail is connected.
+Joddi Lite allows customers to hold simulated multi-currency accounts, execute virtual deposits, withdrawals, same-currency and cross-currency FX transfers, manage saved beneficiaries and scheduled/recurring transfers, inspect transaction history and active holds, and ask an AI assistant about their finances in English or Thai. Administrators can reverse completed transactions, trigger ledger reconciliation, manage FX rates/spreads, place/release/capture holds, charge fees, run period interest accruals, and inspect audit logs. All money is simulated; no real bank, card network, or payment rail is connected.
 
 Joddi Lite is designed as a focused full-stack and fintech engineering portfolio project built around three core differentiators:
 
@@ -38,15 +38,15 @@ Joddi Lite is designed as a focused full-stack and fintech engineering portfolio
 
 ### 1.4 Scope Summary
 
-| Category | In-Scope (Joddi Lite) | Out-of-Scope (Deferred / Cut) | 
-| ----- | ----- | ----- | 
-| **Authentication & Access** | Email/password registration and login, Argon2id hashing, 5-attempt lockout, rotating refresh tokens with reuse detection (Web: `httpOnly` cookies + CSRF; Mobile: `Authorization: Bearer` + JSON refresh tokens via `X-Client-Type: mobile` stored in `expo-secure-store`), single `role` column (`CUSTOMER`, `ADMIN`), object-level ownership checks. | Separate RBAC tables (`roles`/`permissions`/`user_roles`), TOTP MFA, email verification, password reset flow, step-up authentication, Mobile Biometric Unlock & Privacy Blur (Post-MVP Phase 4). | 
+| Category | In-Scope (Joddi Lite) | Out-of-Scope (Deferred / Cut) |
+| ----- | ----- | ----- |
+| **Authentication & Access** | Email/password registration and login, Argon2id hashing, 5-attempt lockout, rotating refresh tokens with reuse detection (Web: `httpOnly` cookies + CSRF; Mobile: `Authorization: Bearer` + JSON refresh tokens via `X-Client-Type: mobile` stored in `expo-secure-store`), single `role` column (`CUSTOMER`, `ADMIN`), object-level ownership checks, TOTP MFA with backup codes and high-value step-up authorization (`X-Step-Up-Token`), email verification & password reset flows, Mobile Biometric Unlock & Privacy Blur Shield. | Separate RBAC tables (`roles`/`permissions`/`user_roles`), WebAuthn/Passkeys, SSO/OIDC federation. |
 | **Clients & Code Sharing** | Responsive Web App (`CUSTOMER` + Mini `ADMIN`, down to 360 px), Customer-only React Native Mobile App (Expo, Android-first, NativeWind + RN Reusables), shared `@joddi/shared` npm workspace package (OpenAPI types, decimal formatters, error catalog, i18n `en`/`th`). | Native iOS distribution in MVP (cross-platform code ready for EAS Cloud Build later), Mobile Mini Admin views (`ADMIN` remains Web-only). |
-| **Accounts & Currencies** | Customer accounts in LAK, USD, and THB; `ACTIVE`, `FROZEN`, and `CLOSED` states; same-currency transfers; environment-configured limits. | Cross-currency transfers, exchange rates table, account products table, saved beneficiaries, joint accounts. | 
-| **Core Banking & Ledger** | Double-entry Chart of Accounts (`1000` Cash Clearing, `2000` Customer Deposits), immutable journal and ledger entries, row-level locking, PostgreSQL idempotency keys, admin compensating reversals, reconciliation runner. | Asynchronous payment queues, account holds, fees and interest, recurring or scheduled transactions. | 
-| **Personal Finance (PFM)** | Fixed transaction `category` enum on the `transactions` table (`FOOD`, `TRANSPORT`, `SHOPPING`, `BILLS`, `SALARY`, `TRANSFER`, `OTHER`) for spending analytics. | Full PFM module (custom categories, budgets, savings goals, manual off-platform cash entries, budget alerts). | 
-| **AI Assistant** | Read-only chat in English and Thai, 4 read-only tools, backend-enforced session identity, deterministic `Decimal`/Pandas math, numeric claim validation with fallback, prompt injection defense, tool call logging, SSE streaming (with JSON fallback on mobile). | Lao language support, spending forecasts, rule-based anomaly alerts, ML fraud detection. | 
-| **Admin, Notifications & Ops** | Single-page Web Mini Admin view (reversal, reconciliation trigger/results, audit log viewer), append-only audit logs, `pytest` concurrency test suite, Docker Compose live demo. | Full Admin Console, in-app/email/push notifications, audit log hash-chaining, system settings UI, k6 load testing. | 
+| **Accounts & Currencies** | Customer accounts in LAK, USD, and THB; `ACTIVE`, `FROZEN`, and `CLOSED` states; same-currency and cross-currency FX transfers (`exchange_rates` with spread & slippage checks); saved beneficiaries; environment-configured limits. | Account products table, joint accounts, external wire/SWIFT rails. |
+| **Core Banking & Ledger** | Double-entry Chart of Accounts (`1000` Cash Clearing, `1100` FX Clearing, `2000` Customer Deposits, `4000` Fee Income, `5000` Interest Expense), immutable journal and ledger entries, row-level locking, PostgreSQL idempotency keys, admin compensating reversals, reconciliation runner, account holds (`available_balance = ledger_balance - active holds`), fees, period interest accruals, and one-time/monthly scheduled transfers with background worker execution. | Asynchronous external payment queues, card issuing/settlement, loan origination. |
+| **Personal Finance (PFM)** | Fixed transaction `category` enum on the `transactions` table (`FOOD`, `TRANSPORT`, `SHOPPING`, `BILLS`, `SALARY`, `TRANSFER`, `OTHER`) for spending analytics. | Full PFM module (custom categories, budgets, savings goals, manual off-platform cash entries, budget alerts). |
+| **AI Assistant** | Read-only chat in English and Thai, 4 read-only tools, backend-enforced session identity, deterministic `Decimal`/Pandas math, numeric claim validation with fallback, prompt injection defense, tool call logging, SSE streaming (with JSON fallback on mobile). | Lao language support, spending forecasts, rule-based anomaly alerts, ML fraud detection. |
+| **Admin, Notifications & Ops** | Web Mini Admin console (reversal, account freeze/unfreeze, holds/fees/interest, FX rate management, reconciliation trigger/results, audit log viewer), append-only audit logs, SMTP/console verification & reset emails, `pytest` concurrency test suite, Docker Compose live demo. | Full back-office CRM, push notifications, audit log hash-chaining, k6 load testing. |
 
 ## 2. Glossary, Assumptions, and Constraints
 
@@ -92,7 +92,7 @@ Joddi Lite is structured as a **modular monolith**: a single deployable backend 
 
 ### 3.2 Domain Modules and Architectural Principles
 
-**Domain Modules:** `identity`, `accounts`, `ledger`, `transactions`, `ai`, `admin`, `audit`.
+**Domain Modules:** `identity`, `accounts`, `ledger`, `transactions`, `fx`, `beneficiaries`, `scheduled`, `holds_fees`, `ai`, `admin`, `audit`, `system`.
 
 **Architectural Principles:**
 
@@ -126,20 +126,26 @@ Joddi Lite is structured as a **modular monolith**: a single deployable backend 
 
 ### 5.1 Chart of Accounts
 
-GL accounts exist per currency (for example `1000-LAK`, `1000-USD`, `1000-THB`, `2000-LAK`, `2000-USD`, `2000-THB`). Each customer account references its currency's `2000` GL account as its parent.
+GL accounts exist per currency (`1000`, `1100`, `2000`, `4000`, `5000` instantiated for `LAK`, `USD`, and `THB`). Each customer account references its currency's `2000` GL account as its parent.
 
-| Code | Name | Type | Normal Balance | Purpose | 
-| ----- | ----- | ----- | ----- | ----- | 
-| `1000` | Cash Clearing (Simulated) | `ASSET` | `DEBIT` | Counter-account for simulated deposits and withdrawals. | 
-| `2000` | Customer Deposits | `LIABILITY` | `CREDIT` | Parent control account for all customer accounts. | 
+| Code | Name | Type | Normal Balance | Purpose |
+| ----- | ----- | ----- | ----- | ----- |
+| `1000` | Cash Clearing (Simulated) | `ASSET` | `DEBIT` | Counter-account for simulated deposits and withdrawals. |
+| `1100` | FX Clearing (Simulated) | `ASSET` | `DEBIT` | Multi-currency clearing bridge for cross-currency FX transfers (each currency leg balances individually). |
+| `2000` | Customer Deposits | `LIABILITY` | `CREDIT` | Parent control account for all customer accounts. |
+| `4000` | Fee Income (Simulated) | `REVENUE` | `CREDIT` | Counter-account for administrative account fees. |
+| `5000` | Interest Expense (Simulated) | `EXPENSE` | `DEBIT` | Counter-account for periodic interest accruals credited to customer accounts. |
 
 ### 5.2 Journal Templates
 
-| Transaction Type | Debit | Credit | Notes | 
-| ----- | ----- | ----- | ----- | 
-| `DEPOSIT` | `1000` Cash Clearing (currency) | Customer account | Simulated cash-in, clearly labeled as simulated. | 
-| `WITHDRAWAL` | Customer account | `1000` Cash Clearing (currency) | Simulated cash-out. | 
-| `TRANSFER` | Source customer account | Destination customer account | Same-currency transfer between own or different customers' accounts. | 
+| Transaction Type | Debit | Credit | Notes |
+| ----- | ----- | ----- | ----- |
+| `DEPOSIT` | `1000` Cash Clearing (currency) | Customer account | Simulated cash-in, clearly labeled as simulated. |
+| `WITHDRAWAL` | Customer account | `1000` Cash Clearing (currency) | Simulated cash-out. |
+| `TRANSFER` (Same-CCY) | Source customer account | Destination customer account | Same-currency transfer between own or different customers' accounts. |
+| `TRANSFER` (Cross-CCY FX) | Source customer account (src ccy); `1100` FX Clearing (dst ccy) | `1100` FX Clearing (src ccy); Destination customer account (dst ccy) | 4-line journal balanced per currency using active `exchange_rates` quote and `spread_bps`. |
+| `FEE` | Customer account | `4000` Fee Income (currency) | Admin-assessed account fee. |
+| `INTEREST` | `5000` Interest Expense (currency) | Customer account | Period interest credit recorded in `interest_accruals`. |
 | `REVERSAL` | Original credited accounts | Original debited accounts | Mirrors original lines, links to the reversed journal, and leaves original entries untouched. | 
 
 ### 5.3 Ledger Invariants
@@ -168,7 +174,7 @@ Valid states: `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `REVERSED`.
 
 ### 5.5 Balance Model, Concurrency, and Idempotency
 
-* **Balance Model:** Customer accounts store `ledger_balance`, updated exclusively by the posting service inside the same database transaction as the ledger lines. A database `CHECK (ledger_balance >= 0)` constraint enforces non-negative balances as defense in depth.
+* **Balance Model:** Customer accounts store `ledger_balance`, updated exclusively by the posting service inside the same database transaction as the ledger lines. A database `CHECK (ledger_balance >= 0)` constraint enforces non-negative balances as defense in depth. Active holds in `account_holds` (`status = 'ACTIVE'` and not expired) reduce `available_balance` (`available_balance = ledger_balance - sum(active holds)`), enforced before withdrawals, outgoing transfers, and fee debits.
 
 * **CON-1 (Row Locking):** Posting acquires `SELECT ... FOR UPDATE` locks on every affected account before verifying balances.
 
@@ -291,39 +297,48 @@ Valid states: `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `REVERSED`.
 
 * **Data Retention:** Transactions, journal entries, ledger entries, and audit logs are never deleted; idempotency keys are kept at least 72 hours; AI conversations are kept 90 days unless deleted earlier by the customer.
 
-## 9. Data Requirements (13-Table Schema)
+## 9. Data Requirements (22-Table Schema)
 
 ### 9.1 Core Entities
 
-| Domain | Entity | Purpose | 
-| ----- | ----- | ----- | 
-| **Identity** | `users` | User identity, Argon2id password hash, display name, role (`CUSTOMER`/`ADMIN`), preferred language, timezone, status, and lockout tracking. | 
-| **Identity** | `refresh_tokens` | Hashed rotating refresh tokens and token-family revocation tracking. | 
-| **Core Banking** | `gl_accounts` | Internal Chart of Accounts (`1000` Cash Clearing, `2000` Customer Deposits) instantiated per currency. | 
-| **Core Banking** | `accounts` | Customer accounts, check-digit account number, status, currency, parent GL `2000` reference, and stored `ledger_balance`. | 
-| **Core Banking** | `transactions` | Business transaction records, state machine status, fixed category tag, memo, failure/reversal reasons, and self-reference for reversals. | 
-| **Core Banking** | `idempotency_keys` | PostgreSQL request deduplication keyed by `(user_id, idempotency_key)` with request hash and response snapshot. | 
-| **Core Banking** | `journal_entries` | Immutable journal headers linked 1:1 to completed/reversal transactions and self-referenced for compensating entries. | 
-| **Core Banking** | `ledger_entries` | Immutable `DEBIT`/`CREDIT` lines storing positive `NUMERIC(19,4)` amounts against either an `account_id` or `gl_account_id` (XOR). | 
-| **AI Assistant** | `ai_conversations` | Customer chat sessions with language and 90-day expiration timestamp. | 
-| **AI Assistant** | `ai_messages` | Individual `USER` and `ASSISTANT` messages along with `tools_used` and `data_period` metadata shown in the UI. | 
-| **AI Assistant** | `ai_tool_calls` | Observability and security log for every AI tool call (`tool_name`, `argument_hash`, `result_size`, `latency_ms`, `outcome`). | 
-| **Integrity & Audit** | `reconciliation_runs` | Stored results of on-demand or scheduled reconciliation runs including I-1 to I-3 check summaries and discrepancies. | 
-| **Integrity & Audit** | `audit_logs` | Append-only security and operational audit trail with `request_id`, actor, action, target, source IP, and redacted details. | 
+| Domain | Entity | Purpose |
+| ----- | ----- | ----- |
+| **Identity & Security** | `users` | User identity, Argon2id hash, display name, role (`CUSTOMER`/`ADMIN`), language, timezone, status, lockout tracking, TOTP MFA secret/state, and `email_verified_at`. |
+| **Identity & Security** | `refresh_tokens` | Hashed rotating refresh tokens and token-family revocation tracking. |
+| **Identity & Security** | `user_mfa_backup_codes` | Single-use SHA-256 hashed TOTP recovery backup codes. |
+| **Identity & Security** | `mfa_step_up_tokens` | Short-lived single-use step-up authorization tokens bound to `(action, amount, currency_code)`. |
+| **Identity & Security** | `auth_action_tokens` | Single-use hashed tokens for email verification and password reset (`EMAIL_VERIFICATION`, `PASSWORD_RESET`). |
+| **Core Banking** | `gl_accounts` | Internal Chart of Accounts (`1000` Cash Clearing, `1100` FX Clearing, `2000` Customer Deposits, `4000` Fee Income, `5000` Interest Expense) per currency. |
+| **Core Banking** | `accounts` | Customer accounts, check-digit account number, status, currency, parent GL `2000` reference, `ledger_balance`, and `annual_interest_rate_bps`. |
+| **Core Banking** | `transactions` | Business transaction records, state machine status, fixed category tag, optional FX conversion fields (`destination_amount`, `destination_currency_code`, `exchange_rate_applied`, `exchange_rate_id`), memo, failure/reversal reasons, and self-reference for reversals. |
+| **Core Banking** | `idempotency_keys` | PostgreSQL request deduplication keyed by `(user_id, idempotency_key)` with request hash and response snapshot. |
+| **Core Banking** | `journal_entries` | Immutable journal headers linked 1:1 to completed/reversal transactions and self-referenced for compensating entries. |
+| **Core Banking** | `ledger_entries` | Immutable `DEBIT`/`CREDIT` lines storing positive `NUMERIC(19,4)` amounts against either an `account_id` or `gl_account_id` (XOR). |
+| **Core Banking** | `account_holds` | Temporary holds (`ACTIVE`, `RELEASED`, `CAPTURED`, `EXPIRED`) reserving funds out of `available_balance`. |
+| **Core Banking** | `interest_accruals` | Idempotent per-account period interest calculation & credit log keyed by `(account_id, period_start, period_end)`. |
+| **FX & Scheduling** | `exchange_rates` | Directed active FX pairs (`base_currency` -> `quote_currency`) with `rate`, `spread_bps`, and unique active-pair index. |
+| **FX & Scheduling** | `beneficiaries` | Saved favorite recipient accounts (`(user_id, account_number)` unique) with custom nickname. |
+| **FX & Scheduling** | `scheduled_transfers` | `ONE_TIME` or `MONTHLY` scheduled transfers with `next_run_at`, status (`ACTIVE`, `PAUSED`, `COMPLETED`, `CANCELLED`), and failure tracking. |
+| **FX & Scheduling** | `scheduled_transfer_runs` | Idempotent execution audit per scheduled occurrence keyed by `(scheduled_transfer_id, scheduled_for)`. |
+| **AI Assistant** | `ai_conversations` | Customer chat sessions with language and 90-day expiration timestamp. |
+| **AI Assistant** | `ai_messages` | Individual `USER` and `ASSISTANT` messages along with `tools_used` and `data_period` metadata shown in the UI. |
+| **AI Assistant** | `ai_tool_calls` | Observability and security log for every AI tool call (`tool_name`, `argument_hash`, `result_size`, `latency_ms`, `outcome`). |
+| **Integrity & Audit** | `reconciliation_runs` | Append-only stored results of on-demand or scheduled reconciliation runs including I-1 to I-3 check summaries and discrepancies. |
+| **Integrity & Audit** | `audit_logs` | Append-only security and operational audit trail with `request_id`, actor, action, target, source IP, and redacted details. |
 
 ### 9.2 Database Integrity Constraints (PostgreSQL)
 
-* All monetary columns use `NUMERIC(19,4)`; all timestamps use `TIMESTAMPTZ` in UTC.
+* All monetary columns use `NUMERIC(19,4)` (and `NUMERIC(19,8)` for FX rates); all timestamps use `TIMESTAMPTZ` in UTC.
 
-* Financial and audit tables prohibit soft deletes and `ON DELETE CASCADE`.
+* Financial and audit tables prohibit soft deletes and `ON DELETE CASCADE` (except `scheduled_transfer_runs` referencing `scheduled_transfers`).
 
-* `accounts` enforces `CHECK (ledger_balance >= 0)` and `CHECK (currency_code IN ('LAK', 'USD', 'THB'))`.
+* `accounts` enforces `CHECK (ledger_balance >= 0)`, `CHECK (annual_interest_rate_bps >= 0)`, and `CHECK (currency_code IN ('LAK', 'USD', 'THB'))`.
 
-* `transactions` enforces `CHECK (amount > 0)` and `CHECK (source_account_id IS DISTINCT FROM destination_account_id)`, with composite indexes on `(source_account_id, created_at DESC)` and `(destination_account_id, created_at DESC)`.
+* `transactions` enforces `CHECK (amount > 0)` and `CHECK (source_account_id IS DISTINCT FROM destination_account_id)`, with composite indexes on `(source_account_id, created_at DESC)`, `(destination_account_id, created_at DESC)`, and partial daily outgoing index `ix_transactions_source_completed_daily`.
 
 * `ledger_entries` enforces `CHECK (amount > 0)`, XOR constraint `CHECK ((account_id IS NOT NULL) <> (gl_account_id IS NOT NULL))`, and an `INITIALLY DEFERRED` constraint trigger verifying `SUM(DEBIT) = SUM(CREDIT)` per `journal_entry_id` and `currency_code` at commit.
 
-* `journal_entries`, `ledger_entries`, and `audit_logs` revoke `UPDATE` and `DELETE` from the application role and attach triggers raising exceptions on modification attempts.
+* `journal_entries`, `ledger_entries`, `audit_logs`, and `reconciliation_runs` revoke `UPDATE`, `DELETE`, and `TRUNCATE` from `joddi_app` and attach triggers raising exceptions on modification attempts (migration `0008` also revokes `DELETE`/`TRUNCATE` on core operational tables and all mutations on `gl_accounts`/`alembic_version` from `joddi_app`).
 
 * All schema changes are managed exclusively through Alembic migrations.
 
@@ -360,7 +375,7 @@ Valid states: `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `REVERSED`.
 
 * A deterministic seed script provisions demo customers and an admin user with 3 to 6 months of realistic transaction history across categories so the AI assistant can be demonstrated immediately.
 
-* The repository `README.md` includes an architecture diagram, the 13-table ER diagram, live demo credentials, OpenAPI docs link, and test execution instructions.
+* The repository `README.md` includes an architecture diagram, the 22-table ER diagram, live demo credentials, OpenAPI docs link, and test execution instructions.
 
 ### 11.2 Acceptance Criteria Traceability
 
