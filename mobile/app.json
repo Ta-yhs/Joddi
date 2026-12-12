@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Joddi Lite",
+    "name": "Joddi",
     "slug": "joddi-mobile",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -8,12 +8,12 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "android": {
-      "package": "com.joddi.lite",
+      "package": "com.joddi.app",
       "edgeToEdgeEnabled": true
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.joddi.lite"
+      "bundleIdentifier": "com.joddi.app"
     },
     "plugins": [
       "expo-router",
@@ -21,7 +21,7 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Allow Joddi Lite to unlock your banking session with Face ID."
+          "faceIDPermission": "Allow Joddi to unlock your banking session with Face ID."
         }
       ]
     ],

@@ -111,9 +111,9 @@ class EmailService:
         action_url = f"{base}/verify-email?token={token}"
         msg = DispatchedEmail(
             to=email,
-            subject="Verify your Joddi Lite email address",
+            subject="Verify your Joddi email address",
             body_text=(
-                "Welcome to Joddi Lite.\n\n"
+                "Welcome to Joddi.\n\n"
                 f"Verify your email address using this link (valid for "
                 f"{settings.email_verification_ttl_hours} hours):\n{action_url}\n\n"
                 f"Or enter token: {token}\n"
@@ -131,9 +131,9 @@ class EmailService:
         action_url = f"{base}/reset-password?token={token}"
         msg = DispatchedEmail(
             to=email,
-            subject="Reset your Joddi Lite password",
+            subject="Reset your Joddi password",
             body_text=(
-                "A password reset was requested for your Joddi Lite account.\n\n"
+                "A password reset was requested for your Joddi account.\n\n"
                 f"Reset your password using this link (valid for "
                 f"{settings.password_reset_ttl_minutes} minutes):\n{action_url}\n\n"
                 f"Or enter token: {token}\n"

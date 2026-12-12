@@ -1,4 +1,4 @@
-# Joddi Lite: API Specification & Design
+# Joddi: API Specification & Design
 
 **Version:** 1.1.0  
 **Date:** December 12, 2026  
@@ -12,7 +12,7 @@
 
 ## 1. Overview & Design Principles
 
-This document defines the REST API specification and contract design for **Joddi Lite**, a simulated digital banking platform with a double-entry ledger core and a read-only multilingual AI finance assistant.
+This document defines the REST API specification and contract design for **Joddi**, a simulated digital banking platform with a double-entry ledger core and a read-only multilingual AI finance assistant.
 
 ### 1.1 Architectural Alignment
 - **Modular Monolith:** Routers are thin HTTP adapters grouped by domain module (`identity`, `accounts`, `transactions`, `fx`, `beneficiaries`, `scheduled`, `holds_fees`, `ai`, `admin`, `audit`, `system`). All business logic resides in service classes.
@@ -64,7 +64,7 @@ This document defines the REST API specification and contract design for **Joddi
 ## 2. Security, Authentication & Rate Limiting
 
 ### 2.1 Dual-Mode Authentication & Token Rotation (`FR-AUTH-003`, `FR-AUTH-004`)
-Joddi Lite supports two client authentication modes over the same `/api/v1/auth/*` endpoints:
+Joddi supports two client authentication modes over the same `/api/v1/auth/*` endpoints:
 
 #### Mode A — Web Clients (Default: `httpOnly` Cookies + Double-Submit CSRF)
 Web browsers authenticate using `httpOnly`, `Secure`, `SameSite=Lax` cookies (never `localStorage`), and auth endpoints never return raw tokens in JSON responses:

@@ -162,9 +162,9 @@ def build_safe_fallback_response(
         )
 
     header = (
-        "ข้อมูลที่ผ่านการตรวจสอบโดยตรงจากระบบ Joddi Lite (Simulated):"
+        "ข้อมูลที่ผ่านการตรวจสอบโดยตรงจากระบบ Joddi (Simulated):"
         if language == LanguageCode.TH
-        else "Verified data directly from Joddi Lite (Simulated):"
+        else "Verified data directly from Joddi (Simulated):"
     )
     blocks: list[str] = [header]
     for res in successful:

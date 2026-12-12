@@ -98,7 +98,7 @@ def verify_totp_code(
     return None
 
 
-def build_otpauth_uri(secret_b32: str, email: str, issuer: str = "Joddi Lite") -> str:
+def build_otpauth_uri(secret_b32: str, email: str, issuer: str = "Joddi") -> str:
     label = quote(f"{issuer}:{email}")
     issuer_param = quote(issuer)
     return (
@@ -197,7 +197,7 @@ class MfaService:
         return {
             "secret": secret,
             "otpauth_uri": build_otpauth_uri(secret, locked_user.email),
-            "issuer": "Joddi Lite",
+            "issuer": "Joddi",
             "account_name": locked_user.email,
         }
 

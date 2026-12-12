@@ -210,7 +210,7 @@ export function PrivacyProvider({
       }
 
       const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: "Unlock Joddi Lite",
+        promptMessage: "Unlock Joddi",
         disableDeviceFallback: false,
       });
       if (result.success) {

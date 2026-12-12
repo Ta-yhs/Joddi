@@ -37,7 +37,7 @@ const UI_EN = {
   },
   auth: {
     welcomeBack: "Welcome back",
-    signInSubtitle: "Sign in to your Joddi Lite simulated banking workspace.",
+    signInSubtitle: "Sign in to your Joddi simulated banking workspace.",
     createAccountTitle: "Create your Joddi account",
     createAccountSubtitle: "Open simulated THB, USD, and LAK accounts in seconds.",
     email: "Email address",
@@ -414,7 +414,7 @@ const UI_TH: UiDictionary = {
   },
   auth: {
     welcomeBack: "ยินดีต้อนรับกลับ",
-    signInSubtitle: "เข้าสู่ระบบพื้นที่ทำงานธนาคารจำลอง Joddi Lite",
+    signInSubtitle: "เข้าสู่ระบบพื้นที่ทำงานธนาคารจำลอง Joddi",
     createAccountTitle: "สร้างบัญชี Joddi ของคุณ",
     createAccountSubtitle: "เปิดบัญชีจำลองสกุลเงิน THB, USD และ LAK ได้ทันที",
     email: "อีเมล",

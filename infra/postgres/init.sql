@@ -1,5 +1,5 @@
 -- =============================================================================
--- Joddi Lite — PostgreSQL Least-Privilege Bootstrap Script
+-- Joddi — PostgreSQL Least-Privilege Bootstrap Script
 -- =============================================================================
 -- Creates:
 --   1. `joddi_migrator` role: owns schema objects, runs Alembic migrations.

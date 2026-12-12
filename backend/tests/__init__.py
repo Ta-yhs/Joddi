@@ -1,1 +1,1 @@
-"""Backend test suite for Joddi Lite."""
+"""Backend test suite for Joddi."""

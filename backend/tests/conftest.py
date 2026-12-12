@@ -1,4 +1,4 @@
-"""Pytest shared fixtures for Joddi Lite backend tests."""
+"""Pytest shared fixtures for Joddi backend tests."""
 
 from __future__ import annotations
 

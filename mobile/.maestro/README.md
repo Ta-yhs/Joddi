@@ -1,6 +1,6 @@
 # Mobile E2E Flows (Maestro)
 
-Android-first UI E2E flows for **Joddi Lite** (`com.joddi.lite`), complementing the Jest + React Native Testing Library suite in `mobile/__tests__/`.
+Android-first UI E2E flows for **Joddi** (`com.joddi.app`), complementing the Jest + React Native Testing Library suite in `mobile/__tests__/`.
 
 ## Prerequisites
 

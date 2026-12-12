@@ -1,4 +1,4 @@
-"""FastAPI application factory for Joddi Lite."""
+"""FastAPI application factory for Joddi."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
 
     app = FastAPI(
-        title="Joddi Lite API",
+        title="Joddi API",
         version="1.0.0",
         description=(
             "Simulated digital banking platform with double-entry ledger core "

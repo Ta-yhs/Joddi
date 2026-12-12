@@ -1,4 +1,4 @@
-# Joddi Lite: Software Requirements Specification
+# Joddi: Software Requirements Specification
 
 Version 1.1.0 — December 12, 2026
 
@@ -8,13 +8,13 @@ Retains the core engineering differentiators—double-entry ledger, concurrency 
 
 ### 1.1 Purpose
 
-This document defines the software requirements for **Joddi Lite**, a simulated digital banking platform with a secure, read-only AI finance assistant. It serves as the primary reference for database design (22-table ER schema), API specification, implementation, and automated testing.
+This document defines the software requirements for **Joddi**, a simulated digital banking platform with a secure, read-only AI finance assistant. It serves as the primary reference for database design (22-table ER schema), API specification, implementation, and automated testing.
 
 ### 1.2 Project Overview
 
-Joddi Lite allows customers to hold simulated multi-currency accounts, execute virtual deposits, withdrawals, same-currency and cross-currency FX transfers, manage saved beneficiaries and scheduled/recurring transfers, inspect transaction history and active holds, and ask an AI assistant about their finances in English or Thai. Administrators can reverse completed transactions, trigger ledger reconciliation, manage FX rates/spreads, place/release/capture holds, charge fees, run period interest accruals, and inspect audit logs. All money is simulated; no real bank, card network, or payment rail is connected.
+Joddi allows customers to hold simulated multi-currency accounts, execute virtual deposits, withdrawals, same-currency and cross-currency FX transfers, manage saved beneficiaries and scheduled/recurring transfers, inspect transaction history and active holds, and ask an AI assistant about their finances in English or Thai. Administrators can reverse completed transactions, trigger ledger reconciliation, manage FX rates/spreads, place/release/capture holds, charge fees, run period interest accruals, and inspect audit logs. All money is simulated; no real bank, card network, or payment rail is connected.
 
-Joddi Lite is designed as a focused full-stack and fintech engineering portfolio project built around three core differentiators:
+Joddi is designed as a focused full-stack and fintech engineering portfolio project built around three core differentiators:
 
 1. A double-entry ledger core that remains balanced, immutable, and auditable under high concurrency and client retries.
 
@@ -38,7 +38,7 @@ Joddi Lite is designed as a focused full-stack and fintech engineering portfolio
 
 ### 1.4 Scope Summary
 
-| Category | In-Scope (Joddi Lite) | Out-of-Scope (Deferred / Cut) |
+| Category | In-Scope (Joddi) | Out-of-Scope (Deferred / Cut) |
 | ----- | ----- | ----- |
 | **Authentication & Access** | Email/password registration and login, Argon2id hashing, 5-attempt lockout, rotating refresh tokens with reuse detection (Web: `httpOnly` cookies + CSRF; Mobile: `Authorization: Bearer` + JSON refresh tokens via `X-Client-Type: mobile` stored in `expo-secure-store`), single `role` column (`CUSTOMER`, `ADMIN`), object-level ownership checks, TOTP MFA with backup codes and high-value step-up authorization (`X-Step-Up-Token`), email verification & password reset flows, Mobile Biometric Unlock & Privacy Blur Shield. | Separate RBAC tables (`roles`/`permissions`/`user_roles`), WebAuthn/Passkeys, SSO/OIDC federation. |
 | **Clients & Code Sharing** | Responsive Web App (`CUSTOMER` + Mini `ADMIN`, down to 360 px), Customer-only React Native Mobile App (Expo, Android-first, NativeWind + RN Reusables), shared `@joddi/shared` npm workspace package (OpenAPI types, decimal formatters, error catalog, i18n `en`/`th`). | Native iOS distribution in MVP (cross-platform code ready for EAS Cloud Build later), Mobile Mini Admin views (`ADMIN` remains Web-only). |
@@ -75,7 +75,7 @@ Joddi Lite is designed as a focused full-stack and fintech engineering portfolio
 
 ## 3. System Architecture
 
-Joddi Lite is structured as a **modular monolith**: a single deployable backend with clearly separated domain modules.
+Joddi is structured as a **modular monolith**: a single deployable backend with clearly separated domain modules.
 
 ### 3.1 System Components
 
@@ -194,7 +194,7 @@ Valid states: `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `REVERSED`.
 
 ### 5.6 Currency, Precision, and Business Rules
 
-* **CUR-1:** Supported currencies are `LAK` (0 minor units), `USD` (2 minor units), and `THB` (2 minor units). Cross-currency transfers are rejected in Joddi Lite.
+* **CUR-1:** Supported currencies are `LAK` (0 minor units), `USD` (2 minor units), and `THB` (2 minor units). Cross-currency transfers are rejected in Joddi.
 
 * **CUR-2:** Monetary values are stored as `NUMERIC(19,4)` in PostgreSQL and processed as `Decimal` in Python; floating point arithmetic is strictly prohibited. APIs serialize monetary amounts as strings.
 

@@ -1,4 +1,4 @@
-appId: com.joddi.lite
+appId: com.joddi.app
 ---
 - launchApp
 - assertVisible: "Simulated - no real money"

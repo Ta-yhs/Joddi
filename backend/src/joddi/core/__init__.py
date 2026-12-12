@@ -1,1 +1,1 @@
-"""Core infrastructure utilities for Joddi Lite."""
+"""Core infrastructure utilities for Joddi."""

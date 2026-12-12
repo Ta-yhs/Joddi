@@ -70,7 +70,7 @@ export function RegisterPage() {
             J
           </div>
           <div>
-            <div className="text-sm font-bold tracking-tight text-fg">Joddi Lite</div>
+            <div className="text-sm font-bold tracking-tight text-fg">Joddi</div>
             <div className="text-[11px] text-muted">{ui.brand.tagline}</div>
           </div>
         </div>

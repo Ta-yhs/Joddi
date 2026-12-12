@@ -1,4 +1,4 @@
-# Joddi Lite
+# Joddi
 
 > **Simulated Digital Banking Platform** — Double-entry ledger core, PostgreSQL-backed idempotency & concurrency guarantees, TOTP MFA & step-up authorization, cross-currency FX transfers, saved beneficiaries, scheduled transfers, holds/fees/interest, and a read-only multilingual (EN/TH) AI finance assistant. All balances and money movements are strictly simulated.
 

@@ -24,7 +24,7 @@ const MOBILE_UI_EN = {
     timezone: "Timezone",
     signingIn: "Signing in...",
     creatingAccount: "Creating account...",
-    noAccount: "New to Joddi Lite?",
+    noAccount: "New to Joddi?",
     haveAccount: "Already have an account?",
     openWebConsole: "Open Web Admin Console",
     signedInAs: "Signed in as",

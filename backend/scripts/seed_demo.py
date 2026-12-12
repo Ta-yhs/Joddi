@@ -1,4 +1,4 @@
-"""Deterministic, idempotent demo seed script for Joddi Lite (AC-10).
+"""Deterministic, idempotent demo seed script for Joddi (AC-10).
 
 Creates:
   - 3 demo users (Somchai, Nattapong, Joddi Admin)
@@ -313,7 +313,7 @@ async def _print_summary(session: AsyncSession) -> None:
         .scalars()
         .all()
     )
-    print("\n=== Joddi Lite Demo Seed Summary ===")
+    print("\n=== Joddi Demo Seed Summary ===")
     for user in users:
         print(
             f"- {user.display_name} <{user.email}> [{user.role}] (lang={user.preferred_language})"
@@ -369,7 +369,7 @@ async def seed_demo() -> int:
         if existing_somchai is not None:
             print(f"Demo dataset already seeded ({DEMO_CUSTOMER_EMAIL} exists). Skipping inserts.")
         else:
-            print("Seeding Joddi Lite deterministic demo dataset...")
+            print("Seeding Joddi deterministic demo dataset...")
             now = datetime.now(UTC)
 
             # Load canonical Chart of Accounts GL records

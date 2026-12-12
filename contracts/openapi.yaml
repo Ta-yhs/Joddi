@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Joddi Lite API
+  title: Joddi API
   description: Simulated digital banking platform with double-entry ledger core and
     read-only multilingual AI finance assistant.
   version: 1.0.0

@@ -21,7 +21,7 @@ _INSECURE_JWT_PLACEHOLDERS = frozenset(
 
 
 class Settings(BaseSettings):
-    """Central typed settings for Joddi Lite."""
+    """Central typed settings for Joddi."""
 
     model_config = SettingsConfigDict(
         env_file=str(ROOT_ENV_FILE),

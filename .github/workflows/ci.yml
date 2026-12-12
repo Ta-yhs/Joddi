@@ -1,4 +1,4 @@
-name: Joddi Lite CI
+name: Joddi CI
 
 on:
   push:

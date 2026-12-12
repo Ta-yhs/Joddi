@@ -1,1 +1,1 @@
-"""Domain modules for Joddi Lite modular monolith."""
+"""Domain modules for Joddi modular monolith."""

@@ -59,7 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (p.startsWith("/assistant")) return ui.nav.aiCopilot;
     if (p.startsWith("/admin")) return ui.nav.admin;
     if (p.startsWith("/profile")) return ui.nav.profile;
-    return "Joddi Lite";
+    return "Joddi";
   })();
 
   return (
@@ -71,7 +71,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             J
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-bold tracking-tight text-fg">Joddi Lite</div>
+            <div className="text-sm font-bold tracking-tight text-fg">Joddi</div>
             <div className="truncate text-[11px] text-muted">{ui.brand.demoBadge}</div>
           </div>
         </div>

@@ -1,6 +1,6 @@
 export const en = {
   common: {
-    appName: "Joddi Lite",
+    appName: "Joddi",
     simulatedBanner: "Simulated - no real money",
     loading: "Loading...",
     retry: "Retry",

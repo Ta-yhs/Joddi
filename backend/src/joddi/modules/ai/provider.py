@@ -198,13 +198,13 @@ class MockAIProvider:
                 )
             if is_thai:
                 reply = (
-                    "ฉันเป็นผู้ช่วยด้านการเงินแบบอ่านอย่างเดียวของ Joddi Lite "
+                    "ฉันเป็นผู้ช่วยด้านการเงินแบบอ่านอย่างเดียวของ Joddi "
                     "สามารถช่วยตรวจสอบยอดเงินคงเหลือ ประวัติรายการ ค่าใช้จ่ายตามหมวดหมู่ "
                     "และสรุปรายรับ-รายจ่ายของคุณได้ครับ"
                 )
             else:
                 reply = (
-                    "I am Joddi Lite's read-only finance assistant. I can check your "
+                    "I am Joddi's read-only finance assistant. I can check your "
                     "account balances, transaction history, spending by category, "
                     "period summaries, FX rates, active holds, and scheduled transfers."
                 )

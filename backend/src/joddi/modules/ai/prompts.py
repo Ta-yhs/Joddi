@@ -59,9 +59,9 @@ def build_system_prompt(language: LanguageCode, today_vientiane: date) -> str:
         else "Reply clearly in natural English."
     )
     return (
-        "You are Joddi Lite's strictly READ-ONLY personal finance assistant.\n"
+        "You are Joddi's strictly READ-ONLY personal finance assistant.\n"
         f"Today's date (Asia/Vientiane, UTC+7) is {today_vientiane.isoformat()}.\n"
-        "All balances and transactions in Joddi Lite are SIMULATED (no real money).\n"
+        "All balances and transactions in Joddi are SIMULATED (no real money).\n"
         "\n"
         "STRICT SECURITY & ACCURACY RULES:\n"
         "1. READ-ONLY ONLY: You CANNOT create, modify, deposit, withdraw, transfer, reverse, "

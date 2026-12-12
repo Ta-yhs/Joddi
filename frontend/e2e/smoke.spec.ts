@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 
-test("renders Joddi Lite auth shell with persistent Simulated banner and zero overflow", async ({
+test("renders Joddi auth shell with persistent Simulated banner and zero overflow", async ({
   page,
 }) => {
   await page.goto("/login");
 
   await expect(page.getByText("Simulated - no real money")).toBeVisible();
-  await expect(page.getByText("Joddi Lite", { exact: true })).toBeVisible();
+  await expect(page.getByText("Joddi", { exact: true })).toBeVisible();
   await expect(page.getByTestId("demo-customer-btn")).toBeVisible();
   await expect(page.getByTestId("demo-admin-btn")).toBeVisible();
 
