@@ -1,0 +1,24 @@
+appId: com.joddi.lite
+---
+- launchApp
+- assertVisible: "Simulated - no real money"
+- tapOn:
+    id: "login-email-input"
+- inputText: "admin@joddi.demo"
+- tapOn:
+    id: "login-password-input"
+- inputText: "DemoAdmin!2026"
+- tapOn:
+    id: "login-submit-btn"
+- extendedWaitUntil:
+    visible:
+      id: "admin-blocked-title"
+    timeout: 15000
+- assertVisible:
+    id: "open-web-console-btn"
+- tapOn:
+    id: "admin-sign-out-btn"
+- extendedWaitUntil:
+    visible:
+      id: "login-submit-btn"
+    timeout: 10000

@@ -23,6 +23,9 @@ test.describe.serial("Full Banking, AI Copilot & Mini Admin E2E Flows", () => {
     page,
   }, testInfo) => {
     if (!(await isBackendReachable(page))) {
+      if (process.env.CI) {
+        throw new Error("Backend API is not reachable in CI E2E environment.");
+      }
       test.skip(true, "Backend API is not running in this environment.");
     }
 
@@ -112,6 +115,9 @@ test.describe.serial("Full Banking, AI Copilot & Mini Admin E2E Flows", () => {
     page,
   }) => {
     if (!(await isBackendReachable(page))) {
+      if (process.env.CI) {
+        throw new Error("Backend API is not reachable in CI E2E environment.");
+      }
       test.skip(true, "Backend API is not running in this environment.");
     }
 

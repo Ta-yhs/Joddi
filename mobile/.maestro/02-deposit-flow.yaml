@@ -1,0 +1,33 @@
+appId: com.joddi.lite
+---
+- launchApp
+- assertVisible: "Simulated - no real money"
+- tapOn:
+    id: "login-email-input"
+- inputText: "somchai@joddi.demo"
+- tapOn:
+    id: "login-password-input"
+- inputText: "DemoCustomer!2026"
+- tapOn:
+    id: "login-submit-btn"
+- extendedWaitUntil:
+    visible:
+      id: "dashboard-hero-balance"
+    timeout: 15000
+- tapOn: "Transact"
+- tapOn:
+    id: "transact-tab-DEPOSIT"
+- tapOn:
+    id: "transact-amount-input"
+- inputText: "500.00"
+- tapOn:
+    id: "review-transact-btn"
+- assertVisible:
+    id: "locked-idempotency-key"
+- tapOn:
+    id: "confirm-submit-btn"
+- extendedWaitUntil:
+    visible:
+      id: "transaction-receipt"
+    timeout: 15000
+- assertVisible: "Simulated - no real money"

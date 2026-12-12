@@ -1002,6 +1002,7 @@ export function AdminPage() {
         <div className="space-y-4">
           {hfiFeedback && (
             <div
+              data-testid="hfi-feedback"
               role={hfiFeedback.kind === "error" ? "alert" : "status"}
               className={`rounded-xl border p-3 text-xs ${
                 hfiFeedback.kind === "error"
@@ -1068,6 +1069,7 @@ export function AdminPage() {
                   </div>
                   <Button
                     type="submit"
+                    data-testid="hfi-place-hold-btn"
                     disabled={!activeHfiAccountId || placeHoldMutation.isPending}
                   >
                     {ui.admin.hfiPlaceHoldBtn}
@@ -1091,6 +1093,7 @@ export function AdminPage() {
                           <Button
                             size="sm"
                             variant="secondary"
+                            data-testid="hfi-release-btn"
                             disabled={holdActionMutation.isPending}
                             onClick={() =>
                               holdActionMutation.mutate({ holdId: h.id, mode: "release" })
@@ -1101,6 +1104,7 @@ export function AdminPage() {
                           <Button
                             size="sm"
                             variant="danger"
+                            data-testid="hfi-capture-btn"
                             disabled={holdActionMutation.isPending}
                             onClick={() =>
                               holdActionMutation.mutate({ holdId: h.id, mode: "capture" })
@@ -1153,6 +1157,7 @@ export function AdminPage() {
                     </div>
                     <Button
                       type="submit"
+                      data-testid="hfi-charge-fee-btn"
                       disabled={!activeHfiAccountId || chargeFeeMutation.isPending}
                     >
                       {ui.admin.hfiChargeFeeBtn}
@@ -1196,7 +1201,11 @@ export function AdminPage() {
                         />
                       </div>
                     </div>
-                    <Button type="submit" disabled={runInterestMutation.isPending}>
+                    <Button
+                      type="submit"
+                      data-testid="hfi-run-interest-btn"
+                      disabled={runInterestMutation.isPending}
+                    >
                       {ui.admin.hfiRunInterestBtn}
                     </Button>
                   </form>
@@ -1212,6 +1221,7 @@ export function AdminPage() {
         <div className="space-y-4">
           {fxFeedback && (
             <div
+              data-testid="fx-feedback"
               role={fxFeedback.kind === "error" ? "alert" : "status"}
               className={`rounded-xl border p-3 text-xs ${
                 fxFeedback.kind === "error"
@@ -1282,6 +1292,7 @@ export function AdminPage() {
                 </div>
                 <Button
                   type="submit"
+                  data-testid="fx-save-rate-btn"
                   disabled={updateFxMutation.isPending || fxBase === fxQuote}
                 >
                   {ui.admin.fxSaveBtn}

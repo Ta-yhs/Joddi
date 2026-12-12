@@ -1,0 +1,17 @@
+appId: com.joddi.lite
+---
+- launchApp
+- assertVisible: "Simulated - no real money"
+- tapOn:
+    id: "login-email-input"
+- inputText: "somchai@joddi.demo"
+- tapOn:
+    id: "login-password-input"
+- inputText: "DemoCustomer!2026"
+- tapOn:
+    id: "login-submit-btn"
+- extendedWaitUntil:
+    visible:
+      id: "dashboard-hero-balance"
+    timeout: 15000
+- assertVisible: "Simulated - no real money"

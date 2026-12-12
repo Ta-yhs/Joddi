@@ -123,11 +123,78 @@ jobs:
         run: npm run test:mobile
 
   e2e-smoke:
-    name: E2E Smoke (Playwright Desktop + 360px Mobile)
+    name: E2E Full-Stack (Playwright Desktop + 360px Mobile)
     runs-on: ubuntu-latest
     needs: [backend, frontend]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://joddi_app:joddi_app_dev_pw@localhost:5432/joddi_dev
+      DATABASE_MIGRATION_URL: postgresql+asyncpg://joddi_migrator:joddi_migrator_dev_pw@localhost:5432/joddi_dev
+      REDIS_URL: redis://localhost:6379/0
+      JWT_SECRET_KEY: ci-e2e-secret-key-at-least-32-characters-long
+      AI_PROVIDER: mock
+      SCHEDULER_ENABLED: "false"
+
     steps:
       - uses: actions/checkout@v4
+
+      - name: Bootstrap PostgreSQL roles and databases
+        env:
+          PGPASSWORD: postgres_ci_password
+        run: psql -h localhost -U postgres -d postgres -f infra/postgres/init.sql
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --frozen
+
+      - name: Run Alembic migrations and seed demo dataset
+        working-directory: backend
+        run: |
+          uv run alembic upgrade head
+          uv run python scripts/seed_demo.py
+
+      - name: Start FastAPI backend and wait for /ready
+        working-directory: backend
+        run: |
+          uv run uvicorn joddi.main:app --host 127.0.0.1 --port 8000 > /tmp/backend-e2e.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/ready; then
+              echo ""
+              echo "Backend is ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/backend-e2e.log
+          exit 1
 
       - uses: actions/setup-node@v4
         with:
@@ -140,5 +207,19 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
-      - name: Run Playwright smoke tests
+      - name: Run Playwright full-stack E2E tests
         run: npm run test:e2e
+
+      - name: Print backend log on failure
+        if: failure()
+        run: cat /tmp/backend-e2e.log || true
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7

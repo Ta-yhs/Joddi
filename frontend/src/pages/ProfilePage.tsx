@@ -303,7 +303,10 @@ export function ProfilePage() {
             <ShieldCheck className="h-4 w-4 text-accent" />
             <span>{ui.profile.mfaTitle}</span>
           </CardTitle>
-          <Badge variant={mfaStatusQuery.data?.totp_enabled ? "credit" : "neutral"}>
+          <Badge
+            data-testid="mfa-status-badge"
+            variant={mfaStatusQuery.data?.totp_enabled ? "credit" : "neutral"}
+          >
             {mfaStatusQuery.data?.totp_enabled
               ? ui.profile.mfaEnabledBadge
               : ui.profile.mfaDisabledBadge}
@@ -336,7 +339,10 @@ export function ProfilePage() {
           )}
 
           {mfaBackupCodes && (
-            <div className="space-y-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs">
+            <div
+              data-testid="mfa-backup-codes"
+              className="space-y-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs"
+            >
               <div className="font-semibold text-fg">{ui.profile.mfaBackupCodesTitle}</div>
               <p className="text-muted">{ui.profile.mfaBackupCodesDesc}</p>
               <div className="grid grid-cols-2 gap-1.5 font-mono-code text-fg">
@@ -353,6 +359,7 @@ export function ProfilePage() {
             !mfaSetupData ? (
               <Button
                 type="button"
+                data-testid="mfa-start-setup-btn"
                 variant="secondary"
                 disabled={mfaBusy}
                 onClick={handleStartTotpSetup}
@@ -364,7 +371,10 @@ export function ProfilePage() {
               <form onSubmit={handleVerifyTotpSetup} className="space-y-3 rounded-xl border border-line bg-elevated/60 p-4">
                 <div>
                   <FieldLabel>{ui.profile.mfaSecretLabel}</FieldLabel>
-                  <div className="rounded-lg border border-line bg-surface px-3 py-2 font-mono-code text-xs text-fg select-all">
+                  <div
+                    data-testid="mfa-setup-secret"
+                    className="rounded-lg border border-line bg-surface px-3 py-2 font-mono-code text-xs text-fg select-all"
+                  >
                     {mfaSetupData.secret}
                   </div>
                 </div>
@@ -385,7 +395,7 @@ export function ProfilePage() {
                     required
                   />
                 </div>
-                <Button type="submit" disabled={mfaBusy}>
+                <Button type="submit" data-testid="mfa-verify-setup-btn" disabled={mfaBusy}>
                   {ui.profile.mfaVerifyBtn}
                 </Button>
               </form>
@@ -414,7 +424,13 @@ export function ProfilePage() {
                   />
                 </div>
               </div>
-              <Button type="submit" variant="danger" size="sm" disabled={mfaBusy}>
+              <Button
+                type="submit"
+                data-testid="mfa-disable-btn"
+                variant="danger"
+                size="sm"
+                disabled={mfaBusy}
+              >
                 {ui.profile.mfaDisableBtn}
               </Button>
             </form>

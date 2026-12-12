@@ -683,6 +683,7 @@ export function TransactPage() {
                           return (
                             <div
                               key={ben.id}
+                              data-testid="saved-favorite-chip"
                               className={`inline-flex items-center gap-1 rounded-full border pl-2.5 pr-1 py-1 text-xs transition-colors ${
                                 selected
                                   ? "border-accent bg-accent/15 text-fg font-semibold"
@@ -763,6 +764,7 @@ export function TransactPage() {
                       !isAlreadyFavorite && (
                         <div className="mt-2 flex items-center gap-2">
                           <Input
+                            data-testid="favorite-nickname-input"
                             value={favoriteNickname}
                             onChange={(e) => setFavoriteNickname(e.target.value)}
                             placeholder={ui.transact.favoriteNicknamePlaceholder}
@@ -771,6 +773,7 @@ export function TransactPage() {
                           />
                           <Button
                             type="button"
+                            data-testid="save-favorite-btn"
                             variant="secondary"
                             size="sm"
                             disabled={!favoriteNickname.trim() || savingFavorite}
@@ -782,7 +785,10 @@ export function TransactPage() {
                         </div>
                       )}
                     {isCrossCurrency && amountValidation.valid && (
-                      <div className="mt-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs">
+                      <div
+                        data-testid="fx-quote-banner"
+                        className="mt-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs"
+                      >
                         {fxQuoteQuery.isLoading ? (
                           <span className="text-muted">{ui.transact.fxLoadingQuote}</span>
                         ) : fxQuoteQuery.data ? (
@@ -824,6 +830,7 @@ export function TransactPage() {
                         <button
                           key={opt.id}
                           type="button"
+                          data-testid={`schedule-mode-${opt.id}`}
                           onClick={() => setScheduleMode(opt.id)}
                           className={`cursor-pointer rounded-lg border px-2 py-2 text-xs font-semibold transition-colors ${
                             active

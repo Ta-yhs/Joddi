@@ -1,7 +1,7 @@
 .PHONY: help setup setup-backend setup-frontend \
 	dev-backend dev-frontend dev-mobile \
 	lint lint-backend lint-shared lint-frontend lint-mobile format \
-	test test-backend test-shared test-mobile test-e2e \
+	test test-backend test-shared test-frontend test-mobile test-e2e test-mobile-e2e \
 	migrate migrate-new seed \
 	openapi-gen openapi-check \
 	docker-dev-up docker-dev-down docker-up docker-down
@@ -60,6 +60,9 @@ test-mobile: ## Run mobile Jest + React Native Testing Library tests
 
 test-e2e: ## Run Playwright E2E tests in frontend/
 	npm run test:e2e
+
+test-mobile-e2e: ## Run Maestro Android E2E flows in mobile/.maestro/
+	maestro test mobile/.maestro
 
 migrate: ## Apply Alembic database migrations using DATABASE_MIGRATION_URL
 	cd backend && uv run alembic upgrade head
